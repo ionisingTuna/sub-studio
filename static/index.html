@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subtitle Studio</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script>window.TOKEN = "__TOKEN__";</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">SRT</span><div><h1>Subtitle Studio</h1><p>Cut audio by subtitles &middot; extract plain text</p></div></div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="cut">Cut Audio</button>
+    <button class="tab" data-tab="text">SRT &rarr; Text</button>
+    <button class="tab" data-tab="anki">Anki Deck</button>
+  </nav>
+</header>
+
+<main>
+<!-- ======================= TAB 1 ======================= -->
+<section id="tab-cut" class="tabpane active">
+  <div class="layout">
+    <aside class="side">
+      <div class="card">
+        <h2>Files</h2>
+        <label>Audio file</label>
+        <div class="field"><input id="audioPath" data-persist placeholder="Choose an audio file&hellip;" spellcheck="false"><button class="btn" data-browse="audio" data-target="audioPath">Browse</button></div>
+        <label>Subtitle file (.srt)</label>
+        <div class="field"><input id="srtPath" data-persist placeholder="Choose an SRT file&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="srtPath">Browse</button></div>
+        <label>Output folder</label>
+        <div class="field"><input id="outDir" data-persist placeholder="Choose an output folder&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="outDir">Browse</button></div>
+      </div>
+
+      <div class="card">
+        <h2>Clips</h2>
+        <div class="grid2">
+          <div><label>Offset before (ms)</label><input id="preMs" data-persist type="number" min="0" step="50" value="0"></div>
+          <div><label>Offset after (ms)</label><input id="postMs" data-persist type="number" min="0" step="50" value="0"></div>
+        </div>
+        <div class="grid2">
+          <div><label>Audio format</label>
+            <select id="fmt" data-persist>
+              <option value="same">Same as source</option><option value="mp3">MP3</option><option value="wav">WAV</option>
+              <option value="flac">FLAC</option><option value="m4a">M4A (AAC)</option><option value="ogg">OGG</option>
+            </select></div>
+          <div><label>Text file format</label>
+            <select id="textFmt" data-persist><option value="txt">Plain text (.txt)</option><option value="srt">Subtitle (.srt)</option></select></div>
+        </div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="saveAudio" data-persist checked> Save audio clips</label>
+          <label class="check"><input type="checkbox" id="saveText" data-persist checked> Save text files</label>
+        </div>
+        <label>If a file already exists</label>
+        <select id="overwrite" data-persist><option value="unique">Add a number (keep both)</option><option value="overwrite">Overwrite</option></select>
+      </div>
+
+      <div class="card">
+        <h2>File names</h2>
+        <label>Name template</label>
+        <input id="template" data-persist value="clip_{n}_{text}" spellcheck="false">
+        <div class="chips" id="chips">
+          <button class="chip" data-token="{n}" title="Subtitle number from the SRT">{n} number</button>
+          <button class="chip" data-token="{seq}" title="Order in this export (1, 2, 3&hellip;)">{seq} order</button>
+          <button class="chip" data-token="{text}" title="Beginning of the subtitle text">{text} text</button>
+          <button class="chip" data-token="{start}" title="Start time">{start}</button>
+          <button class="chip" data-token="{end}" title="End time">{end}</button>
+          <button class="chip" data-token="{date}" title="Today's date">{date}</button>
+          <button class="chip" data-token="{time}" title="Current time">{time}</button>
+          <button class="chip" data-token="{audio}" title="Audio file name">{audio}</button>
+          <button class="chip" data-token="{srt}" title="SRT file name">{srt}</button>
+        </div>
+        <div class="presets">Presets:
+          <button class="link" data-preset="{n}">Number</button>
+          <button class="link" data-preset="{n}_{text}">Number + text</button>
+          <button class="link" data-preset="{text}">Text only</button>
+          <button class="link" data-preset="MyTitle_{n}">Title + number</button>
+          <button class="link" data-preset="{date}_{n}">Date + number</button>
+        </div>
+        <div class="grid2">
+          <div><label>Number digits</label><input id="pad" data-persist type="number" min="1" max="8" value="3"></div>
+          <div><label>Max text length</label><input id="textLen" data-persist type="number" min="1" max="120" value="40"></div>
+        </div>
+        <div class="preview"><span>Preview</span><code id="preview">&mdash;</code></div>
+      </div>
+    </aside>
+
+    <section class="listpane card">
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Filter subtitles&hellip;">
+        <div class="btngroup">
+          <button class="btn sm" id="selAll" title="Select all visible">All</button>
+          <button class="btn sm" id="selNone" title="Deselect all visible">None</button>
+          <button class="btn sm" id="selInv" title="Invert selection of visible">Invert</button>
+        </div>
+        <span id="count" class="count">0 / 0 selected</span>
+        <button class="btn" id="toAnki" title="Make an Anki deck from the selected subtitles">Anki deck&hellip;</button>
+        <button class="btn primary" id="exportBtn">Export selected</button>
+      </div>
+      <div id="progress" class="progress hidden">
+        <div class="bar"><div id="barFill"></div></div>
+        <div class="progtext"><span id="progText"></span><button class="link hidden" id="openFolder">Open folder</button></div>
+        <ul id="errors" class="errors"></ul>
+      </div>
+      <div id="list" class="list"><div class="empty">Choose an SRT file to see its subtitles here.<br><small>Tip: Shift+click selects a range.</small></div></div>
+      <audio id="player" preload="none"></audio>
+    </section>
+  </div>
+</section>
+
+<!-- ======================= TAB 2 ======================= -->
+<section id="tab-text" class="tabpane">
+  <div class="layout two">
+    <aside class="side">
+      <div class="card">
+        <h2>Subtitle file</h2>
+        <div class="field"><input id="tSrt" data-persist placeholder="Choose an SRT file&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="tSrt">Browse</button></div>
+      </div>
+      <div class="card">
+        <h2>Layout</h2>
+        <label>Subtitles are placed</label>
+        <select id="tLayout" data-persist>
+          <option value="lines">Each subtitle on its own line</option>
+          <option value="blank">Blank line between subtitles</option>
+          <option value="paragraph">One after another (single paragraph)</option>
+          <option value="sentences">One sentence per line</option>
+          <option value="custom">Custom separator&hellip;</option>
+        </select>
+        <div id="sepWrap" class="hidden"><label>Separator (use \n for new line)</label><input id="tSep" data-persist value=" | "></div>
+        <label>Lines inside one subtitle</label>
+        <select id="tJoin" data-persist><option value="space">Join with a space</option><option value="keep">Keep line breaks</option></select>
+      </div>
+      <div class="card">
+        <h2>Cleanup</h2>
+        <div class="checks col">
+          <label class="check"><input type="checkbox" id="tHtml" data-persist checked> Remove HTML tags (&lt;i&gt;, &lt;b&gt;&hellip;)</label>
+          <label class="check"><input type="checkbox" id="tAss" data-persist checked> Remove style codes ({\an8})</label>
+          <label class="check"><input type="checkbox" id="tBrackets" data-persist> Remove [notes] and (notes)</label>
+          <label class="check"><input type="checkbox" id="tMusic" data-persist> Remove music symbols &#9834;</label>
+          <label class="check"><input type="checkbox" id="tDash" data-persist> Remove leading dialogue dashes</label>
+          <label class="check"><input type="checkbox" id="tDedupe" data-persist> Skip repeated identical lines</label>
+        </div>
+      </div>
+    </aside>
+    <section class="card outpane">
+      <div class="toolbar">
+        <span id="tStats" class="count">No file loaded</span>
+        <div class="spacer"></div>
+        <button class="btn" id="tCopy">Copy</button>
+        <button class="btn primary" id="tDownload">Download .txt</button>
+      </div>
+      <textarea id="tOut" dir="auto" spellcheck="false" placeholder="The plain text will appear here&hellip;"></textarea>
+    </section>
+  </div>
+</section>
+<!-- ======================= TAB 3 ======================= -->
+<section id="tab-anki" class="tabpane">
+  <div class="layout">
+    <aside class="side">
+      <div class="card">
+        <h2>Source</h2>
+        <div class="seg" id="aSourceSeg">
+          <button data-v="app" class="on">Selected subtitles</button>
+          <button data-v="folder">Saved clips folder</button>
+        </div>
+        <input type="hidden" id="aSource" data-persist value="app">
+        <div id="aSrcApp" class="note">Uses the audio, subtitle file, selection and offsets from the <b>Cut Audio</b> tab. <span id="aAppInfo"></span></div>
+        <div id="aSrcFolder" class="hidden">
+          <label>Folder with exported clips (audio + .txt/.srt with the same name)</label>
+          <div class="field"><input id="aFolder" data-persist placeholder="Choose a folder&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="aFolder">Browse</button></div>
+          <label class="check mt"><input type="checkbox" id="aSkipNoText" data-persist checked> Skip clips without a text file</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Deck</h2>
+        <label>Saved decks</label>
+        <div class="field"><select id="aDeckPick"><option value="">+ New deck</option></select><button class="btn" id="aForget" title="Remove the chosen deck from this list (files are not touched)">Forget</button></div>
+        <label>Deck name <small>(use :: for sub-decks, e.g. English::Friends S01)</small></label>
+        <input id="aDeckName" data-persist placeholder="My Listening Deck" spellcheck="false">
+        <label>Deck ID (unique number &mdash; same ID updates the same deck on re-import)</label>
+        <div class="field"><input id="aDeckId" data-persist inputmode="numeric" spellcheck="false"><button class="btn" id="aNewId" title="Generate a new unique ID">New</button></div>
+        <label>Card order</label>
+        <div class="seg" id="aOrderSeg">
+          <button data-v="order" class="on">In order</button>
+          <button data-v="random">Random</button>
+        </div>
+        <input type="hidden" id="aOrder" data-persist value="order">
+        <label>Tags <small>(optional, space separated)</small></label>
+        <input id="aTags" data-persist placeholder="listening english" spellcheck="false">
+        <label class="check mt"><input type="checkbox" id="aTextFront" data-persist> Show sentence on the front too (reading mode)</label>
+      </div>
+
+      <div class="card">
+        <h2>Fixed text</h2>
+        <label>Shown on every card and as the deck description. Links: paste a URL or write <code>[label](https://&hellip;)</code></label>
+        <textarea id="aFooter" data-persist rows="3" dir="auto" placeholder="e.g. More lessons: [My channel](https://youtube.com/@me)"></textarea>
+        <label class="check mt"><input type="checkbox" id="aFooterFront" data-persist> Show it on the front side too</label>
+      </div>
+
+      <div class="card">
+        <h2>Output</h2>
+        <label>Save .apkg to folder</label>
+        <div class="field"><input id="aOutDir" data-persist placeholder="Choose an output folder&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="aOutDir">Browse</button></div>
+        <div class="checks col mt">
+          <label class="check"><input type="checkbox" id="aMakeApkg" data-persist checked> Anki package (.apkg)</label>
+          <label class="check"><input type="checkbox" id="aMakeHtml" data-persist checked> HTML page (.html) &mdash; all cards in one file, opens in any browser</label>
+        </div>
+        <div class="preview"><span>Files</span><code id="aFileName">&mdash;</code></div>
+      </div>
+    </aside>
+
+    <section class="listpane card">
+      <div class="toolbar">
+        <div class="seg sm" id="aSideSeg"><button data-v="front" class="on">Front</button><button data-v="back">Back</button></div>
+        <div class="seg sm" id="aThemeSeg"><button data-v="light" class="on">Light</button><button data-v="dark">Dark</button></div>
+        <div class="btngroup">
+          <button class="btn sm" id="aSelAll" title="Select all cards">All</button>
+          <button class="btn sm" id="aSelNone" title="Deselect all cards">None</button>
+          <button class="btn sm" id="aSelInv" title="Invert selection">Invert</button>
+        </div>
+        <div class="spacer"></div>
+        <span id="aCount" class="count">0 cards</span>
+        <button class="btn primary" id="aBuild">Build Anki deck</button>
+      </div>
+      <div id="aProgress" class="progress hidden">
+        <div class="bar"><div id="aBarFill" class="fill"></div></div>
+        <div class="progtext"><span id="aProgText"></span><span><button class="link hidden" id="aOpenFile">Open in Anki</button><button class="link hidden" id="aOpenHtml">Open HTML</button><button class="link hidden" id="aOpenDir">Open folder</button></span></div>
+        <ul id="aErrors" class="errors"></ul>
+      </div>
+      <div class="ankiwrap">
+        <div class="ankistage"><iframe id="aPreview" title="Card preview"></iframe></div>
+        <div class="anki-list" id="aList"></div>
+      </div>
+    </section>
+  </div>
+</section>
+</main>
+<div id="toasts"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

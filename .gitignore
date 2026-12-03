@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+# runtime data (user's saved decks)
+decks.json
+*.part
+*.apkg
+# local tools
+.claude/
+ffmpeg.exe
+ffprobe.exe
