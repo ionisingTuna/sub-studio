@@ -25,6 +25,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const num = (id) => Math.max(0, parseInt($('#' + id).value) || 0);
 
 // ---------------------------------------------------------------- persistence
+const keep = (el) => { try { localStorage.setItem('ss:' + el.id, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch (e) {} };
 $$('[data-persist]').forEach(el => {
   const k = 'ss:' + el.id;
   try {
@@ -53,18 +54,41 @@ $$('[data-browse]').forEach(b => b.onclick = async () => {
 async function loadSubs() {
   const srt = $('#srtPath').value.trim();
   if (!srt) return;
+  if (state.dirty) {
+    if (!confirm('Discard your unsaved subtitle edits?')) return;
+    clearDirty(); closeEditor();
+  }
   try {
-    const d = await api('/api/load', { srt_path: srt, audio_path: $('#audioPath').value.trim() });
+    const d = await api('/api/load', { srt_path: srt, audio_path: $('#audioPath').value.trim(),
+      srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0) });
+    const info = $('#sub2Info');
+    if (d.second && d.second.error) { info.textContent = d.second.error; info.className = 'hint2 warn'; }
+    else if (d.second) {
+      const miss = d.second.total - d.second.matched, empty = d.cues.filter(c => !(c.text2 || '').trim()).length;
+      info.textContent = `Second subtitle: ${d.second.matched} of ${d.second.total} lines matched` +
+        (miss ? ` · ${miss} had no partner` : '') + (empty ? ` · ${empty} clips without a second line` : '');
+      info.className = 'hint2 ' + (d.second.matched / Math.max(1, d.second.total) > 0.8 ? 'ok' : 'warn');
+    } else { info.textContent = ''; info.className = 'hint2'; }
     state.cues = d.cues; state.audioOk = d.audio_ok;
     state.selected = new Set(d.cues.map(c => c.id)); state.last = null;
     const p = $('#player');
     p.pause(); state.playing = null;
     if (d.audio_ok) p.src = '/audio?t=' + TOKEN + '&v=' + Date.now(); else p.removeAttribute('src');
     renderList(); updatePreview();
+    if (typeof vRender === 'function') vRender();
     if (!d.ffmpeg) toast('ffmpeg was not found - audio clips cannot be created until it is installed.', 'warn');
   } catch (e) { toast(e.message); }
 }
-['srtPath', 'audioPath'].forEach(id => $('#' + id).addEventListener('change', loadSubs));
+['srtPath', 'audioPath', 'srt2Path', 'shift2'].forEach(id => $('#' + id).addEventListener('change', loadSubs));
+$('#swapSubs').onclick = () => {
+  const a = $('#srtPath'), b = $('#srt2Path');
+  if (!b.value.trim()) return toast('Choose a second subtitle first.');
+  [a.value, b.value] = [b.value, a.value];
+  $('#shift2').value = -(parseInt($('#shift2').value) || 0) || 0;
+  [a, b, $('#shift2')].forEach(keep);
+  loadSubs();
+};
+$('#clearSub2').onclick = () => { $('#srt2Path').value = ''; keep($('#srt2Path')); loadSubs(); };
 
 function renderList() {
   const list = $('#list');
@@ -72,16 +96,21 @@ function renderList() {
   const frag = document.createDocumentFragment();
   for (const c of state.cues) {
     const row = document.createElement('div');
-    row.className = 'row on';
+    row.className = 'row' + (state.selected.has(c.id) ? ' on' : '');
     const clean = cleanText(c.text);
-    row.innerHTML = '<div class="pick" title="Select / deselect (Shift+click for a range)"><input type="checkbox" checked><span class="num"></span></div><div class="body"><div class="time"></div><div class="txt" dir="auto"></div></div><div class="acts"><button class="mini copy" title="Copy this text">Copy</button><button class="play" title="Play this part">&#9654;</button></div>';
+    row.innerHTML = '<div class="pick" title="Select / deselect (Shift+click for a range)"><input type="checkbox" checked><span class="num"></span></div><div class="body"><div class="time"></div><div class="txt" dir="auto"></div><div class="txt2" dir="auto"></div></div><div class="acts"><button class="mini edit" title="Edit text and timing">Edit</button><button class="mini copy" title="Copy this text">Copy</button><button class="play" title="Play this part">&#9654;</button></div>';
     $('.num', row).textContent = '#' + c.index;
     $('.time', row).textContent = `${fmt(c.start)} \u2192 ${fmt(c.end)}  \u00b7  ${((c.end - c.start) / 1000).toFixed(1)}s`;
     $('.txt', row).textContent = clean;
+    const clean2 = c.text2 ? cleanText(c.text2) : '';
+    $('.txt2', row).textContent = clean2;
+    if (!clean2) $('.txt2', row).remove();
     $('.pick', row).onclick = (e) => toggle(c.id, e.shiftKey);
-    $('.copy', row).onclick = () => copyText(clean);
+    $('.copy', row).onclick = () => copyText(cleanText(c.text));
+    $('.edit', row).onclick = () => openEditor(c.id);
+    $('input', row).checked = state.selected.has(c.id);
     $('.play', row).onclick = () => play(c);
-    row._text = (c.index + ' ' + clean).toLowerCase();
+    row._text = (c.index + ' ' + clean + ' ' + clean2).toLowerCase();
     state.rows[c.id] = row; frag.appendChild(row);
   }
   list.appendChild(frag);
@@ -135,6 +164,7 @@ function nameBody() {
   return {
     template: $('#template').value, pad: $('#pad').value, text_len: $('#textLen').value,
     audio_path: $('#audioPath').value, srt_path: $('#srtPath').value,
+    srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0),
     save_audio: $('#saveAudio').checked, save_text: $('#saveText').checked,
     audio_format: $('#fmt').value, text_format: $('#textFmt').value,
   };
@@ -165,9 +195,10 @@ updatePreview();
 
 // ---------------------------------------------------------------- export
 $('#exportBtn').onclick = async () => {
-  const ids = state.cues.filter(c => state.selected.has(c.id)).map(c => c.id);
   if (!state.cues.length) return toast('Load a subtitle file first.');
-  if (!ids.length) return toast('Select at least one subtitle.');
+  if (!state.selected.size) return toast('Select at least one subtitle.');
+  if (!(await ensureSaved())) return;
+  const ids = state.cues.filter(c => state.selected.has(c.id)).map(c => c.id);
   const btn = $('#exportBtn'); btn.disabled = true;
   try {
     const { job } = await api('/api/export', {
@@ -245,9 +276,31 @@ function segInit(segId, inputId, onChange) {
   });
   return set;
 }
+const stripTags = (h) => { const d = document.createElement('div'); d.innerHTML = h.replace(/<br\s*\/?>/g, ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };
+// Word diff for dictation: typed vs expected -> spans like Anki (typeGood / typeBad / typeMissed)
+function wordDiff(typed, expected) {
+  const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const a = typed.split(/\s+/).filter(Boolean), b = expected.split(/\s+/).filter(Boolean);
+  const L = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
+    L[i][j] = norm(a[i]) === norm(b[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && norm(a[i]) === norm(b[j])) { out.push(['good', b[j]]); i++; j++; }
+    else if (j < b.length && (i >= a.length || L[i][j + 1] >= L[i + 1][j])) { out.push(['missed', b[j]]); j++; }
+    else { out.push(['bad', a[i]]); i++; }
+  }
+  return out;
+}
+const typeDiff = (typed, expected) => typed
+  ? wordDiff(typed, expected).map(([k, w]) => `<span class="type${k[0].toUpperCase() + k.slice(1)}">${esc(w)}</span>`).join(' ')
+  : `<span class="typeMissed">${esc(expected)}</span>`;
 function renderTpl(tpl, f) {
   let s = tpl;
   for (let i = 0; i < 3; i++) s = s.replace(/\{\{([#^])(\w+)\}\}([\s\S]*?)\{\{\/\2\}\}/g, (m, k, n, body) => (!!f[n] === (k === '#')) ? body : '');
+  s = s.replace(/\{\{type:(\w+)\}\}/g, (m, n) => f.FrontSide !== undefined
+    ? `<code id="typeans">${typeDiff(f._typed || '', stripTags(f[n] || ''))}</code>`
+    : '<input id="typeans" type="text" placeholder="…" disabled>');
   return s.replace(/\{\{(\w+)\}\}/g, (m, n) => f[n] ?? '');
 }
 const joinLines = (t) => t.split('\n').map(l => l.trim()).filter(Boolean)
@@ -259,13 +312,15 @@ function ankiItems() {
     const folderName = $('#aFolder').value.split(/[\\/]/).filter(Boolean).pop() || '';
     return anki.scanned.filter(it => it.sentence || !skip).map((it, i) => ({
       number: i + 1, text: joinLines(cleanText(it.sentence)) || stemOf(it.name), missing: !it.sentence,
-      file: it.name, source: `${folderName} · ${stemOf(it.name)}`, clip: it.name,
+      trans: joinLines(cleanText(it.translation || '')),
+      file: it.name, source: '', clip: it.name,
     }));
   }
   const audioStem = stemOf($('#audioPath').value);
   return state.cues.map(c => ({
-    number: c.index, text: joinLines(cleanText(c.text)), file: fmt(c.start).slice(0, 8),
-    source: `${audioStem} · ${fmt(c.start).slice(0, 8)}`, cue: c,
+    number: c.index, text: joinLines(cleanText(c.text)), trans: joinLines(cleanText(c.text2 || '')), file: fmt(c.start).slice(0, 8),
+    focus: (typeof vocab !== 'undefined' && vocab.focus[c.id]) || '',
+    source: fmt(c.start).slice(0, 8), cue: c,
   }));
 }
 const isOn = (it) => it.cue ? state.selected.has(it.cue.id) : !anki.excluded.has(it.clip);
@@ -281,6 +336,20 @@ function ankiSelChanged() {
   $('#aCount').textContent = `${on} / ${anki.items.length} selected`;
   updateCount(); updatePreview(); updateAnkiFile();
 }
+// Tags: comma / Persian comma / ; separated (JS twin of anki.parse_tags / labels_html)
+function parseTags(text) {
+  const seen = new Set(), out = [];
+  for (let t of String(text || '').split(/[,،;\n]+/)) {
+    t = t.replace(/\s+/g, ' ').trim().replace(/^#+/, '').trim();
+    if (t && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); out.push(t.slice(0, 40)); }
+  }
+  return out;
+}
+const labelsHtml = (tags) => tags.map(t => `<span class="sa-tag">${esc(t)}</span>`).join('');
+function renderTagChips() {
+  const box = $('#aTagChips'); box.innerHTML = '';
+  parseTags($('#aTags').value).forEach(t => { const s = document.createElement('span'); s.className = 'tagchip'; s.textContent = t; box.appendChild(s); });
+}
 // Fixed text -> HTML (same rules as the server: [label](url) and bare URLs)
 function linkify(text) {
   if (!text.trim()) return '';
@@ -291,16 +360,29 @@ function linkify(text) {
   s = s.replace(/\b((?:https?:\/\/|www\.)[^\s<]+[^\s<.,;:!?)\]'"])/g, (m, u) => keep(u, (u.includes('://') ? u : 'https://' + u).replace(/&amp;/g, '&')));
   return s.replace(/\x00(\d+)\x00/g, (m, i) => links[+i]).replace(/\n/g, '<br>');
 }
+// Persian / Arabic / Hebrew -> right-aligned block (JS twin of anki._rich / align.is_rtl)
+const isRtl = (t) => { const r = (t.match(/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+  return r > 0 && r >= (t.match(/[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF]/g) || []).length; };
+function richHtml(t, focus) {
+  if (!t) return '';
+  let h = esc(t).replace(/\n/g, '<br>');
+  if (focus) h = h.replace(/[\p{L}\p{M}‌]+(?:['’\-][\p{L}\p{M}‌]+)*/gu,
+    (m) => m.toLocaleLowerCase() === focus.toLocaleLowerCase() ? `<mark class="sa-focus">${m}</mark>` : m);
+  return isRtl(t) ? `<div class="sa-rtl" dir="rtl">${h}</div>` : h;
+}
 function renderAnkiPreview() {
   if (!anki.tpl) return;
   const it = anki.items[anki.cur];
   const footer = linkify($('#aFooter').value);
   const f = {
     Deck: esc($('#aDeckName').value.trim() || 'My Listening Deck'),
-    Sentence: it ? esc(it.text).replace(/\n/g, '<br>') : 'Load subtitles or a clips folder to see your cards here.',
-    Audio: PLAY_SVG, Translation: '', Number: it ? String(it.number) : '1',
-    Source: it ? esc(it.source) : 'source · 00:00:00', TextOnFront: $('#aTextFront').checked ? '1' : '',
+    Sentence: it ? richHtml(it.text, it.focus) : 'Load subtitles or a clips folder to see your cards here.',
+    Audio: PLAY_SVG, Translation: it ? richHtml(it.trans) : '', Number: it ? String(it.number) : '1',
+    Source: it ? esc(it.source) : '', TextOnFront: $('#aTextFront').checked ? '1' : '',
+    Labels: labelsHtml(parseTags($('#aTags').value)),
     Footer: footer, FooterOnFront: footer && $('#aFooterFront').checked ? '1' : '',
+    Dictation: $('#aDictation').checked ? '1' : '', Focus: it && it.focus ? esc(it.focus) : '',
+    _typed: it ? it.text.split(/\s+/).filter((w, k) => k % 4 !== 2).join(' ') : '',
   };
   const front = renderTpl(anki.tpl.front, f);
   const html = anki.side === 'front' ? front : renderTpl(anki.tpl.back, { ...f, FrontSide: front });
@@ -321,14 +403,16 @@ function renderAnkiList() {
     const row = document.createElement('div');
     const on = isOn(it);
     row.className = 'arow' + (i === anki.cur ? ' cur' : '') + (on ? '' : ' off');
-    row.innerHTML = '<input type="checkbox" title="Include this card (Shift+click for a range)"><span class="num"></span><span class="txt" dir="auto"></span><span class="file"></span>';
+    row.innerHTML = '<span class="pick" title="Include / exclude this card (Shift+click for a range)"><input type="checkbox" tabindex="-1"><span class="num"></span></span><span class="txt" dir="auto"></span><span class="file"></span>';
     $('input', row).checked = on;
     $('.num', row).textContent = '#' + it.number;
     $('.txt', row).textContent = it.missing ? 'No text file — the file name will be used' : it.text;
+    if (it.trans) { const t2 = document.createElement('span'); t2.className = 'txt2'; t2.dir = 'auto'; t2.textContent = it.trans; $('.txt', row).appendChild(t2); }
     if (it.missing) $('.txt', row).classList.add('missing');
     $('.file', row).textContent = it.file; $('.file', row).title = it.file;
     row.onclick = (e) => {
-      if (e.target.matches('input') || e.target.closest('.num')) {        // checkbox column: include / exclude
+      if (e.target.closest('.pick')) {        // checkbox column: include / exclude
+        e.preventDefault();
         const v = !isOn(it);
         if (e.shiftKey && anki.last != null) { for (let k = Math.min(anki.last, i); k <= Math.max(anki.last, i); k++) setOn(anki.items[k], v); }
         else setOn(it, v);
@@ -374,7 +458,9 @@ function updateAnkiFile() {
   });
   const app = $('#aSource').value === 'app';
   $('#aSrcApp').classList.toggle('hidden', !app); $('#aSrcFolder').classList.toggle('hidden', app);
-  $('#aAppInfo').textContent = state.cues.length ? `${state.selected.size} of ${state.cues.length} subtitles selected (tick / untick them in the list).` : 'Nothing loaded yet.';
+  const nf = typeof vocab !== 'undefined' ? Object.keys(vocab.focus).filter(id => state.selected.has(+id)).length : 0;
+  $('#aAppInfo').textContent = state.cues.length ? `${state.selected.size} of ${state.cues.length} subtitles selected (tick / untick them in the list).` +
+    (nf ? ` ${nf} have a highlighted word from the Words tab.` : '') : 'Nothing loaded yet.';
 }
 function newDeckId() { $('#aDeckId').value = String(Date.now()); $('#aDeckId').dispatchEvent(new Event('change')); }
 
@@ -386,7 +472,9 @@ if (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) { a
 $('#aNewId').onclick = newDeckId;
 if (!/^\d+$/.test($('#aDeckId').value.trim())) newDeckId();
 if (!$('#aOutDir').value.trim() && $('#outDir').value.trim()) $('#aOutDir').value = $('#outDir').value;
-['aDeckName', 'aTextFront', 'aFooter', 'aFooterFront', 'aMakeApkg', 'aMakeHtml'].forEach(id => ['input', 'change'].forEach(ev => $('#' + id).addEventListener(ev, () => { renderAnkiPreview(); updateAnkiFile(); })));
+['aTags'].forEach(id => ['input', 'change'].forEach(ev => $('#' + id).addEventListener(ev, () => { renderTagChips(); renderAnkiPreview(); })));
+renderTagChips();
+['aDeckName', 'aTextFront', 'aDictation', 'aFooter', 'aFooterFront', 'aMakeApkg', 'aMakeHtml'].forEach(id => ['input', 'change'].forEach(ev => $('#' + id).addEventListener(ev, () => { renderAnkiPreview(); updateAnkiFile(); })));
 ['aFolder', 'aSkipNoText'].forEach(id => $('#' + id).addEventListener('change', scanFolder));
 $$('.tab').forEach(b => b.addEventListener('click', () => { if (b.dataset.tab === 'anki') renderAnkiList(); }));
 // ---- saved decks: pick an existing deck (name + ID + its settings) or start a new one
@@ -415,7 +503,7 @@ $('#aDeckPick').onchange = () => {
   $('#aForget').disabled = !d;
   if (!d) { setField('aDeckName', ''); newDeckId(); $('#aDeckName').focus(); return; }
   setField('aDeckName', d.name); setField('aDeckId', String(d.id));
-  setField('aTags', d.tags); setField('aTextFront', d.text_on_front);
+  setField('aTags', d.tags); setField('aTextFront', d.text_on_front); setField('aDictation', d.dictation);
   setField('aFooter', d.footer); setField('aFooterFront', d.footer_on_front);
   if (d.make_apkg != null) setField('aMakeApkg', d.make_apkg);
   if (d.make_html != null) setField('aMakeHtml', d.make_html);
@@ -443,9 +531,10 @@ api('/api/anki/template').then(t => { anki.tpl = t; scanFolder(); }).catch(() =>
 
 $('#aBuild').onclick = async () => {
   const source = $('#aSource').value;
+  if (source === 'app' && !(await ensureSaved())) return;
   const body = {
     source, deck_name: $('#aDeckName').value.trim(), deck_id: $('#aDeckId').value.trim(),
-    order: $('#aOrder').value, tags: $('#aTags').value, text_on_front: $('#aTextFront').checked,
+    order: $('#aOrder').value, tags: $('#aTags').value, text_on_front: $('#aTextFront').checked, dictation: $('#aDictation').checked,
     out_dir: $('#aOutDir').value, skip_no_text: $('#aSkipNoText').checked,
     footer: $('#aFooter').value, footer_on_front: $('#aFooterFront').checked,
     make_apkg: $('#aMakeApkg').checked, make_html: $('#aMakeHtml').checked,
@@ -453,6 +542,8 @@ $('#aBuild').onclick = async () => {
   if (source === 'app') Object.assign(body, {
     ids: state.cues.filter(c => state.selected.has(c.id)).map(c => c.id),
     srt_path: $('#srtPath').value, audio_path: $('#audioPath').value, pre_ms: num('preMs'), post_ms: num('postMs'),
+    srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0),
+    focus: typeof vocab !== 'undefined' ? vocab.focus : {},
   });
   else { body.folder = $('#aFolder').value; body.files = anki.items.filter(isOn).map(it => it.clip); }
   const btn = $('#aBuild'); btn.disabled = true;
@@ -483,7 +574,93 @@ $('#aBuild').onclick = async () => {
 };
 $('#aOpenFile').onclick = () => api('/api/open_folder', { path: anki.output }).catch(e => toast(e.message));
 $('#aOpenHtml').onclick = () => api('/api/open_folder', { path: anki.html }).catch(e => toast(e.message));
-$('#aOpenDir').onclick = () => api('/api/open_folder', { path: $('#aOutDir').value }).catch(e => toast(e.message));
+const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, '');
+const openDeckDir = () => {
+  const p = anki.output || anki.html ? dirOf(anki.output || anki.html) : $('#aOutDir').value.trim();
+  if (!p) return toast('Choose an output folder first.', 'warn');
+  api('/api/open_folder', { path: p }).catch(e => toast(e.message));
+};
+$('#aOpenDir').onclick = openDeckDir;
+$('#aOutOpen').onclick = () => {
+  const p = $('#aOutDir').value.trim();
+  if (!p) return toast('Choose an output folder first.', 'warn');
+  api('/api/open_folder', { path: p }).catch(e => toast(e.message));
+};
 
 // restore state from remembered paths
 loadSubs().then(() => renderAnkiList()); convert();
+
+// ---------------------------------------------------------------- listening drill MP3
+$('#dMake').onclick = async () => {
+  if (!state.cues.length) return toast('Load a subtitle file first.');
+  if (!state.selected.size) return toast('Select at least one subtitle.');
+  if (!$('#outDir').value.trim()) return toast('Choose an output folder (Files).');
+  if (!(await ensureSaved())) return;
+  const btn = $('#dMake'); btn.disabled = true; $('#dOpen').classList.add('hidden');
+  try {
+    const { job } = await api('/api/drill', {
+      ids: state.cues.filter(c => state.selected.has(c.id)).map(c => c.id),
+      srt_path: $('#srtPath').value, audio_path: $('#audioPath').value, out_dir: $('#outDir').value,
+      srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0),
+      pre_ms: num('preMs'), post_ms: num('postMs'), repeats: $('#dRepeats').value, gap: $('#dGap').value,
+      slow: $('#dSlow').checked, order: $('#dRandom').checked ? 'random' : 'order',
+    });
+    const poll = async () => {
+      const j = await (await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } })).json();
+      $('#dStatus').className = 'hint2';
+      if (!j.finished) { $('#dStatus').textContent = `Building ${j.done} / ${j.total}…`; return setTimeout(poll, 400); }
+      btn.disabled = false;
+      if (j.output) {
+        const m = Math.floor(j.duration / 60), s = j.duration % 60;
+        $('#dStatus').textContent = `Done: ${j.output.split(/[\\/]/).pop()} (${m}:${String(s).padStart(2, '0')})` + (j.errors.length ? ` · ${j.errors.length} skipped` : '');
+        $('#dStatus').className = 'hint2 ok';
+        const o = $('#dOpen'); o.classList.remove('hidden'); o.onclick = () => api('/api/open_folder', { path: j.output }).catch(e => toast(e.message));
+      } else { $('#dStatus').textContent = j.errors.join(' · '); $('#dStatus').className = 'hint2 warn'; }
+    };
+    poll();
+  } catch (e) { toast(e.message); btn.disabled = false; }
+};
+
+// ---------------------------------------------------------------- offline translation (NLLB) -> second subtitle
+let trlLoaded = false, trlJob = null;
+async function trlInit() {
+  if (trlLoaded) return;
+  try {
+    const st = await api('/api/tr/status', {});
+    const opts = st.nllb.langs.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+    $('#trlSrc').innerHTML = opts; $('#trlTgt').innerHTML = opts;
+    const get = (k, d) => { try { return localStorage.getItem('ss:' + k) || d; } catch (e) { return d; } };
+    $('#trlSrc').value = get('trlSrc', 'no'); $('#trlTgt').value = get('trlTgt', 'fa');
+    ['trlSrc', 'trlTgt'].forEach(id => $('#' + id).addEventListener('change', () => keep($('#' + id))));
+    if (!st.nllb.cached) $('#trlStatus').textContent = 'The first translation downloads the model (~620 MB).';
+    trlLoaded = true;
+  } catch (e) { toast(e.message); }
+}
+$('#trlBox').addEventListener('toggle', () => { if ($('#trlBox').open) trlInit(); });
+$('#trlGo').onclick = async () => {
+  if (!$('#srtPath').value.trim()) return toast('Choose the first subtitle first.');
+  if (!(await ensureSaved())) return;
+  const py = $('#trPython') ? $('#trPython').value : '';
+  try {
+    const { job } = await api('/api/tr/translate', { srt_path: $('#srtPath').value.trim(), src: $('#trlSrc').value, tgt: $('#trlTgt').value,
+      python: py, device: $('#trDevice') && $('#trDevice').value === 'cuda' ? 'cuda' : 'cpu' });
+    trlJob = job; $('#trlGo').disabled = true; $('#trlCancel').classList.remove('hidden');
+    const poll = async () => {
+      const j = await (await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } })).json();
+      const last = j.lines && j.lines.length ? j.lines[j.lines.length - 1].t : '';
+      $('#trlStatus').className = 'hint2';
+      if (!j.finished) {
+        $('#trlStatus').textContent = j.duration ? `${j.stage} ${j.pos} / ${j.duration}` + (last ? ` · ${last}` : '') : j.stage;
+        return setTimeout(poll, 500);
+      }
+      $('#trlGo').disabled = false; $('#trlCancel').classList.add('hidden'); trlJob = null;
+      if (j.srt) {
+        $('#trlStatus').textContent = `Done: ${j.count} lines → ${j.srt.split(/[\\/]/).pop()}`; $('#trlStatus').className = 'hint2 ok';
+        $('#srt2Path').value = j.srt; keep($('#srt2Path')); $('#shift2').value = 0; keep($('#shift2'));
+        loadSubs();
+      } else { $('#trlStatus').textContent = j.errors.join(' · '); $('#trlStatus').className = 'hint2 warn'; }
+    };
+    poll();
+  } catch (e) { toast(e.message); }
+};
+$('#trlCancel').onclick = () => { if (trlJob) api('/api/tr/cancel', { job: trlJob }).catch(() => {}); };

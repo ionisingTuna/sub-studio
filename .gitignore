@@ -8,3 +8,4 @@ decks.json
 .claude/
 ffmpeg.exe
 ffprobe.exe
+known_words.json

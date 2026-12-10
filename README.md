@@ -1,9 +1,19 @@
 # Subtitle Studio
 
+**[راهنمای فارسی ساده](GUIDE.fa.md)**
+
 A small local app (Python, standard library only) with a browser UI:
 
+- **Transcribe** — paste a link (YouTube, NRK, Instagram… via yt-dlp) or pick a local file, and
+  [faster-whisper](https://github.com/SYSTRAN/faster-whisper) makes an `.srt` split into sentences.
+  Free and offline (the model downloads once). One click sends the result to Cut Audio or Anki.
+  Split into sentences, Whisper segments, or **the time ranges of another SRT**; save `.srt` and
+  optionally plain `.txt` (layout options) to any folder.
+
 - **Cut Audio** — split an audio/video file into clips using an `.srt` file, with name templates,
-  offsets and optional text files per clip.
+  offsets and optional text files per clip. Add a **second subtitle** (e.g. a translation): it is
+  matched to the first one by time (largest overlap, nearest within 1 s, optional shift in ms) and
+  saved as `clip.trans.txt`.
 - **SRT → Text** — turn subtitles into clean plain text (several layouts and cleanup options).
 - **Anki Deck** — build beautiful listening flash cards:
   - from the subtitles selected in the app, or from a folder of saved clips
@@ -11,13 +21,25 @@ A small local app (Python, standard library only) with a browser UI:
   - choose which cards to include, in order or random;
   - deck name + unique ID, kept in a saved-decks list;
   - fixed text with links on every card;
+  - the second subtitle appears under the sentence; Persian / Arabic text is right-aligned in the
+    Vazirmatn font (embedded in the deck when it is installed on this computer);
   - modern design that follows Anki's light / dark mode;
-  - also exports a stand-alone **HTML** page with all cards and audio inside.
+  - also exports a stand-alone **HTML** page with all cards and audio inside: karaoke (the spoken
+    word lights up, click a word to play from it), dictation, loop, and record-yourself / compare;
+  - **dictation** cards (type what you hear, mistakes shown word by word).
+- **Words** — word frequency of the subtitles, your known-word list, and **i+1 sentences** (exactly
+  one new word). One click turns them, or chosen words, into cards with the new word highlighted.
+- **Edit subtitles** in Cut Audio: waveform, drag start/end, split, merge, delete → `name.edited.srt`.
+- **Listening drill MP3** — sentence → pause → repeat (optionally slower first), with an `.lrc` so
+  phones show the text.
+- **Offline translation** (optional) — NLLB-200 makes a second subtitle in Persian (or 25 other
+  languages) with no internet after the first model download (~620 MB, non-commercial licence).
 
 ## Requirements
 
 - Python 3.8+
 - [ffmpeg](https://ffmpeg.org/) on `PATH` (or `ffmpeg.exe` next to `main.py`) for cutting/converting audio
+- Optional, for the Transcribe tab (it has Install buttons): `faster-whisper` and `yt-dlp`
 
 ## Run
 

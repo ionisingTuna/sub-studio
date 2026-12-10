@@ -10,15 +10,125 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo">SRT</span><div><h1>Subtitle Studio</h1><p>Cut audio by subtitles &middot; extract plain text</p></div></div>
+  <div class="brand"><span class="logo">SRT</span><div><h1>Subtitle Studio</h1><p>Transcribe &middot; cut audio by subtitles &middot; build Anki decks</p></div></div>
   <nav class="tabs">
+    <button class="tab" data-tab="tr">Transcribe</button>
     <button class="tab active" data-tab="cut">Cut Audio</button>
+    <button class="tab" data-tab="vocab">Words</button>
     <button class="tab" data-tab="text">SRT &rarr; Text</button>
     <button class="tab" data-tab="anki">Anki Deck</button>
   </nav>
 </header>
 
 <main>
+<!-- ======================= TAB 0: Transcribe ======================= -->
+<section id="tab-tr" class="tabpane">
+  <div class="layout">
+    <aside class="side">
+      <div class="card">
+        <h2>Source</h2>
+        <div class="seg" id="trSourceSeg"><button data-v="link" class="on">From a link</button><button data-v="file">From this computer</button></div>
+        <input type="hidden" id="trSource" data-persist value="link">
+        <div id="trLinkBox">
+          <label>Video / audio link <small>(YouTube, NRK, Instagram&hellip; anything yt-dlp supports)</small></label>
+          <input id="trUrl" placeholder="https://&hellip;" spellcheck="false">
+          <label>Download to folder</label>
+          <div class="field"><input id="trOutDir" data-persist placeholder="Choose a folder&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="trOutDir">Browse</button></div>
+          <div class="checks col mt">
+            <label class="check"><input type="checkbox" id="trVideo" data-persist> Keep the video (mp4, max 720p) &mdash; otherwise audio only</label>
+            <label class="check"><input type="checkbox" id="trSiteSubs" data-persist> Also save the site&rsquo;s own subtitles (if any)</label>
+          </div>
+        </div>
+        <div id="trFileBox" class="hidden">
+          <label>Audio or video file</label>
+          <div class="field"><input id="trFile" data-persist placeholder="Choose a file&hellip;" spellcheck="false"><button class="btn" data-browse="audio" data-target="trFile">Browse</button></div>
+          <div class="note">The .srt is saved next to the file, with the same name.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Whisper</h2>
+        <label class="check"><input type="checkbox" id="trDoWhisper" data-persist checked> Make subtitles with Whisper</label>
+        <label>Model</label>
+        <select id="trModel" data-persist></select>
+        <div class="grid2">
+          <div><label>Language</label>
+            <input id="trLang" data-persist list="trLangs" placeholder="Auto detect" spellcheck="false">
+            <datalist id="trLangs">
+              <option value="en">English</option><option value="no">Norwegian</option><option value="de">German</option>
+              <option value="fr">French</option><option value="es">Spanish</option><option value="it">Italian</option>
+              <option value="nl">Dutch</option><option value="sv">Swedish</option><option value="da">Danish</option>
+              <option value="fa">Persian</option><option value="ar">Arabic</option><option value="tr">Turkish</option>
+              <option value="ru">Russian</option><option value="ja">Japanese</option><option value="zh">Chinese</option>
+              <option value="ko">Korean</option><option value="pt">Portuguese</option>
+            </datalist></div>
+          <div><label>Run on</label>
+            <select id="trDevice" data-persist><option value="cpu">CPU</option><option value="cuda">GPU (CUDA)</option><option value="auto">Auto</option></select></div>
+        </div>
+        <label>Split subtitles into</label>
+        <div class="seg" id="trModeSeg"><button data-v="sentences" class="on">Sentences</button><button data-v="segments">Whisper segments</button><button data-v="reference" title="Use the time ranges of another subtitle file">From an SRT</button></div>
+        <input type="hidden" id="trMode" data-persist value="sentences">
+        <div id="trRefBox" class="hidden">
+          <label>Reference subtitle <small>(only its times are used)</small></label>
+          <div class="field"><input id="trRef" data-persist placeholder="SRT with the time ranges you want&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="trRef">Browse</button></div>
+        </div>
+        <div class="grid2" id="trSplitOpts">
+          <div><label>Max sentence length (s)</label><input id="trMaxDur" data-persist type="number" min="3" max="30" value="12"></div>
+          <div class="vend"><label class="check"><input type="checkbox" id="trVad" data-persist checked> Skip silence / music</label></div>
+        </div>
+        <label>Hint words <small>(optional: names, spelling)</small></label>
+        <input id="trPrompt" data-persist dir="auto" placeholder="e.g. Peppa, Fantorangen" spellcheck="false">
+        <details class="adv"><summary>Python for Whisper</summary>
+          <select id="trPython" data-persist></select>
+          <div class="envrow"><span id="trWhisperState" class="pillstate">&hellip;</span><button class="btn sm" id="trInstallWhisper">Install faster-whisper</button><button class="btn sm" id="trRefresh" title="Check again">&#8635;</button></div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>Save</h2>
+        <label>Save to <small>(empty = next to the media file)</small></label>
+        <div class="field"><input id="trSaveDir" data-persist placeholder="Next to the media file" spellcheck="false"><button class="btn" data-browse="folder" data-target="trSaveDir">Browse</button></div>
+        <label class="check"><input type="checkbox" checked disabled> Subtitles (.srt) <small>&middot; always, used by Cut Audio</small></label>
+        <label class="check"><input type="checkbox" id="trSaveTxt" data-persist> Plain text (.txt)</label>
+        <div id="trTxtBox" class="hidden">
+          <div class="grid2">
+            <div><label>Layout</label>
+              <select id="trTxtLayout" data-persist><option value="lines">One line per subtitle</option><option value="blank">Blank line between</option>
+                <option value="sentences">One sentence per line</option><option value="paragraph">One paragraph</option></select></div>
+            <div><label>Line breaks inside a subtitle</label>
+              <select id="trTxtJoin" data-persist><option value="space">Join with a space</option><option value="keep">Keep</option></select></div>
+          </div>
+          <label class="check"><input type="checkbox" id="trTxtBrackets" data-persist> Remove [notes] and (notes)</label>
+          <label class="check"><input type="checkbox" id="trTxtMusic" data-persist checked> Remove music symbols &#9834;</label>
+          <label class="check"><input type="checkbox" id="trTxtDedupe" data-persist checked> Skip repeated identical lines</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Tools</h2>
+        <div class="envlist" id="trEnv"></div>
+      </div>
+    </aside>
+
+    <section class="listpane card">
+      <div class="toolbar">
+        <button class="btn primary" id="trStart">Start</button>
+        <button class="btn hidden" id="trCancel">Cancel</button>
+        <div class="spacer"></div>
+        <span id="trInfo" class="count"></span>
+      </div>
+      <div id="trProgress" class="progress hidden">
+        <div class="bar"><div id="trBar" class="fill"></div></div>
+        <div class="progtext"><span id="trStage"></span><span id="trSpeed" class="count"></span></div>
+        <ul id="trErrors" class="errors"></ul>
+      </div>
+      <div id="trResult" class="result hidden"></div>
+      <div class="trlive" id="trLive"><div class="empty">Paste a link or pick a file, then press <b>Start</b>.<br><small>The subtitles appear here while Whisper works. faster-whisper is free and runs on your computer.</small></div></div>
+      <details class="trlog"><summary>Log</summary><pre id="trLog"></pre></details>
+      <div class="recent" id="trRecentWrap"><h3>Recent</h3><div id="trRecent"></div></div>
+    </section>
+  </div>
+</section>
 <!-- ======================= TAB 1 ======================= -->
 <section id="tab-cut" class="tabpane active">
   <div class="layout">
@@ -29,6 +139,25 @@
         <div class="field"><input id="audioPath" data-persist placeholder="Choose an audio file&hellip;" spellcheck="false"><button class="btn" data-browse="audio" data-target="audioPath">Browse</button></div>
         <label>Subtitle file (.srt)</label>
         <div class="field"><input id="srtPath" data-persist placeholder="Choose an SRT file&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="srtPath">Browse</button></div>
+        <label>Second subtitle <span class="opt">optional &middot; e.g. a translation</span></label>
+        <div class="field"><input id="srt2Path" data-persist placeholder="Second SRT (another language)&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="srt2Path">Browse</button></div>
+        <div class="sub2row">
+          <label title="Move the second subtitle in time if it is early (+) or late (-) compared to the first one">Shift (ms)</label>
+          <input id="shift2" data-persist type="number" step="100" value="0">
+          <button class="btn sm" id="swapSubs" title="Swap the first and second subtitle">&#8645; Swap</button>
+          <button class="btn sm" id="clearSub2" title="Remove the second subtitle">Clear</button>
+        </div>
+        <div class="hint2" id="sub2Info"></div>
+        <details class="adv" id="trlBox"><summary>No translation? Make one offline</summary>
+          <p class="note">Translates the first subtitle line by line with <b>NLLB-200</b> (free, runs on your computer;
+            the model downloads once, ~620&nbsp;MB, non-commercial licence). Uses the Python chosen for Whisper.</p>
+          <div class="grid2">
+            <div><label>From</label><select id="trlSrc"></select></div>
+            <div><label>To</label><select id="trlTgt"></select></div>
+          </div>
+          <div class="doneacts"><button class="btn sm" id="trlGo">Translate &rarr; second subtitle</button><button class="btn sm hidden" id="trlCancel">Cancel</button></div>
+          <div class="hint2" id="trlStatus"></div>
+        </details>
         <label>Output folder</label>
         <div class="field"><input id="outDir" data-persist placeholder="Choose an output folder&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="outDir">Browse</button></div>
       </div>
@@ -84,6 +213,22 @@
         </div>
         <div class="preview"><span>Preview</span><code id="preview">&mdash;</code></div>
       </div>
+
+      <div class="card">
+        <h2>Listening drill</h2>
+        <p class="note">One MP3 of the selected subtitles for walks or the car: sentence &rarr; pause &rarr; repeat.
+          A <code>.lrc</code> file next to it shows the text (and translation) in music players.</p>
+        <div class="grid2">
+          <div><label>Play each</label><select id="dRepeats" data-persist><option value="1">once</option><option value="2" selected>2 times</option><option value="3">3 times</option></select></div>
+          <div><label>Pause after</label><select id="dGap" data-persist>
+            <option value="2">2 seconds</option><option value="4">4 seconds</option>
+            <option value="-1.2" selected>Clip length (say it aloud)</option><option value="-2">2&times; clip length</option></select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="dSlow" data-persist> Play it slower (0.8&times;) first</label>
+        <label class="check"><input type="checkbox" id="dRandom" data-persist> Random order</label>
+        <div class="doneacts"><button class="btn" id="dMake">Make drill MP3</button><button class="btn sm hidden" id="dOpen">Open</button></div>
+        <div class="hint2" id="dStatus"></div>
+      </div>
     </aside>
 
     <section class="listpane card">
@@ -95,6 +240,9 @@
           <button class="btn sm" id="selInv" title="Invert selection of visible">Invert</button>
         </div>
         <span id="count" class="count">0 / 0 selected</span>
+        <span id="dirty" class="dirty hidden" title="Edits are kept in memory until you save">&#9679; Unsaved edits</span>
+        <button class="btn sm hidden" id="saveSrt" title="Save as &lt;name&gt;.edited.srt (the original is not touched)">Save SRT</button>
+        <button class="btn sm hidden" id="revertSrt" title="Drop the edits">Revert</button>
         <button class="btn" id="toAnki" title="Make an Anki deck from the selected subtitles">Anki deck&hellip;</button>
         <button class="btn primary" id="exportBtn">Export selected</button>
       </div>
@@ -102,6 +250,24 @@
         <div class="bar"><div id="barFill"></div></div>
         <div class="progtext"><span id="progText"></span><button class="link hidden" id="openFolder">Open folder</button></div>
         <ul id="errors" class="errors"></ul>
+      </div>
+      <div id="editor" class="editor hidden">
+        <div class="ed-head"><b id="edTitle"></b><span class="ed-times" id="edTimes"></span><span class="spacer"></span>
+          <span class="ed-tip">drag the edges &middot; click to play from there</span><button class="btn sm" id="edClose" title="Close the editor (Esc)">&#10005;</button></div>
+        <canvas id="edWave" height="96"></canvas>
+        <div class="ed-row">
+          <div class="ed-nudge"><span>Start</span><button class="btn sm" data-n="start:-50">&minus;50</button><button class="btn sm" data-n="start:50">+50</button></div>
+          <button class="btn sm primary" id="edPlay" title="Play this subtitle (Ctrl+Space)">&#9654; Play</button>
+          <div class="ed-nudge"><span>End</span><button class="btn sm" data-n="end:-50">&minus;50</button><button class="btn sm" data-n="end:50">+50</button></div>
+        </div>
+        <textarea id="edText" rows="2" dir="auto" spellcheck="false"></textarea>
+        <div class="ed-row">
+          <button class="btn sm" id="edPrev" title="Previous subtitle (Alt+&uarr;)">&uarr; Prev</button><button class="btn sm" id="edNext" title="Next subtitle (Alt+&darr;)">Next &darr;</button>
+          <span class="spacer"></span>
+          <button class="btn sm" id="edSplit" title="Split at the text cursor; the time is split at the playhead marker">Split at cursor</button>
+          <button class="btn sm" id="edMerge" title="Join with the next subtitle">Merge with next</button>
+          <button class="btn sm danger" id="edDelete">Delete</button>
+        </div>
       </div>
       <div id="list" class="list"><div class="empty">Choose an SRT file to see its subtitles here.<br><small>Tip: Shift+click selects a range.</small></div></div>
       <audio id="player" preload="none"></audio>
@@ -155,6 +321,39 @@
   </div>
 </section>
 <!-- ======================= TAB 3 ======================= -->
+<section id="tab-vocab" class="tabpane">
+  <div class="layout">
+    <aside class="side">
+      <div class="card">
+        <h2>Words</h2>
+        <p class="note">Uses the subtitles loaded in <b>Cut Audio</b>. Mark the words you know; the app finds
+          <b>i+1 sentences</b> &mdash; sentences with exactly one new word, the easiest ones to learn from.</p>
+        <label>Known-word list <small>(one per language)</small></label>
+        <div class="field"><input id="vLang" data-persist list="vLangs" value="norsk" spellcheck="false"><datalist id="vLangs"></datalist></div>
+        <div class="vstats" id="vStats"></div>
+      </div>
+      <div class="card">
+        <h2>Quick marking</h2>
+        <label>Mark the most common words as known</label>
+        <div class="field"><input id="vTopN" type="number" min="1" value="50"><button class="btn" id="vMarkTop">Mark top</button></div>
+        <label>Paste words you already know <small>(any separator)</small></label>
+        <textarea id="vPaste" rows="3" dir="auto" placeholder="jeg, du, er, og &hellip;"></textarea>
+        <div class="doneacts"><button class="btn sm" id="vAddPaste">Add to known</button><button class="btn sm" id="vForgetAll" title="Clear this list">Clear list</button></div>
+      </div>
+    </aside>
+    <section class="listpane card">
+      <div class="toolbar">
+        <div class="seg" id="vViewSeg"><button data-v="words" class="on">Words</button><button data-v="iplus">i+1 sentences</button></div>
+        <input id="vSearch" type="search" placeholder="Filter&hellip;">
+        <label class="check"><input type="checkbox" id="vHideKnown" data-persist checked> Hide known</label>
+        <span class="count" id="vCount"></span>
+        <button class="btn primary" id="vMake" title="Make Anki cards for the chosen words / sentences">Make cards &rarr;</button>
+      </div>
+      <div class="list" id="vList"><div class="empty">Load subtitles in the <b>Cut Audio</b> tab first.</div></div>
+    </section>
+  </div>
+</section>
+
 <section id="tab-anki" class="tabpane">
   <div class="layout">
     <aside class="side">
@@ -187,9 +386,11 @@
           <button data-v="random">Random</button>
         </div>
         <input type="hidden" id="aOrder" data-persist value="order">
-        <label>Tags <small>(optional, space separated)</small></label>
-        <input id="aTags" data-persist placeholder="listening english" spellcheck="false">
+        <label>Tags <small>(separate with commas &mdash; shown at the bottom of each card)</small></label>
+        <input id="aTags" data-persist dir="auto" placeholder="listening, norsk, season 1" spellcheck="false">
+        <div class="tagchips" id="aTagChips"></div>
         <label class="check mt"><input type="checkbox" id="aTextFront" data-persist> Show sentence on the front too (reading mode)</label>
+        <label class="check"><input type="checkbox" id="aDictation" data-persist> Dictation: type what you hear (the answer shows your mistakes)</label>
       </div>
 
       <div class="card">
@@ -202,7 +403,7 @@
       <div class="card">
         <h2>Output</h2>
         <label>Save .apkg to folder</label>
-        <div class="field"><input id="aOutDir" data-persist placeholder="Choose an output folder&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="aOutDir">Browse</button></div>
+        <div class="field"><input id="aOutDir" data-persist placeholder="Choose an output folder&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="aOutDir">Browse</button><button class="btn" id="aOutOpen" title="Open this folder">Open</button></div>
         <div class="checks col mt">
           <label class="check"><input type="checkbox" id="aMakeApkg" data-persist checked> Anki package (.apkg)</label>
           <label class="check"><input type="checkbox" id="aMakeHtml" data-persist checked> HTML page (.html) &mdash; all cards in one file, opens in any browser</label>
@@ -226,7 +427,7 @@
       </div>
       <div id="aProgress" class="progress hidden">
         <div class="bar"><div id="aBarFill" class="fill"></div></div>
-        <div class="progtext"><span id="aProgText"></span><span><button class="link hidden" id="aOpenFile">Open in Anki</button><button class="link hidden" id="aOpenHtml">Open HTML</button><button class="link hidden" id="aOpenDir">Open folder</button></span></div>
+        <div class="progtext"><span id="aProgText"></span><span class="doneacts"><button class="btn sm primary hidden" id="aOpenFile">Open in Anki</button><button class="btn sm hidden" id="aOpenHtml">Open HTML</button><button class="btn sm hidden" id="aOpenDir">&#128193; Open folder</button></span></div>
         <ul id="aErrors" class="errors"></ul>
       </div>
       <div class="ankiwrap">
@@ -239,5 +440,8 @@
 </main>
 <div id="toasts"></div>
 <script src="/static/app.js"></script>
+<script src="/static/transcribe.js"></script>
+<script src="/static/vocab.js"></script>
+<script src="/static/editor.js"></script>
 </body>
 </html>

@@ -21,43 +21,85 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import align
+import words as wordtimes
 import audio_tools
 import exporter
 import srt_parser
 import text_tools
 
-MODEL_ID = 1733200000732          # fixed, so every deck shares the same note type
-MODEL_NAME = "Sub-Audio Sentence"
-FIELDS = ["Sentence", "Audio", "Translation", "Number", "Source", "TextOnFront", "Footer", "FooterOnFront"]
+MODEL_ID = 1733200000734         # fixed, so every deck shares the same note type (bump when FIELDS change)
+MODEL_NAME = "Sub-Audio Sentence 2"
+FIELDS = ["Sentence", "Audio", "Translation", "Number", "Source", "TextOnFront", "Footer", "FooterOnFront", "Labels", "Dictation", "Focus"]
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus", ".flac", ".aac", ".wma", ".m4b", ".amr", ".aif", ".aiff"}
 VIDEO_EXTS = {".mp4", ".m4v", ".webm", ".mkv", ".mka", ".mov", ".avi", ".3gp", ".flv", ".ts", ".wmv", ".mpg", ".mpeg"}
 MEDIA_EXTS = AUDIO_EXTS | VIDEO_EXTS
 TEXT_EXTS = (".txt", ".srt", ".vtt", ".ass", ".ssa", ".lrc")
 CLEAN = {"html": True, "ass": True}
+TRANS = ".trans"                 # clip.trans.txt = second subtitle (translation) of clip.mp3
+FONT_FILES = {"_vazirmatn.ttf": "Vazirmatn-Regular.ttf", "_vazirmatn-bold.ttf": "Vazirmatn-Bold.ttf"}
+
+
+def _font_dirs() -> list:
+    home = Path.home()
+    dirs = [Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local")) / "Microsoft" / "Windows" / "Fonts",
+            Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts", Path(__file__).resolve().parent / "fonts",
+            home / ".fonts", home / ".local" / "share" / "fonts", Path("/usr/share/fonts"), Path("/usr/local/share/fonts"),
+            home / "Library" / "Fonts", Path("/Library/Fonts")]
+    return [d for d in dirs if d.is_dir()]
+
+
+def find_fonts() -> dict:
+    """{media name: Path} of the installed Vazirmatn files (Persian font). Empty when not installed."""
+    found = {}
+    for d in _font_dirs():
+        for media, fname in FONT_FILES.items():
+            if media in found:
+                continue
+            p = d / fname
+            if not p.is_file():
+                p = next(iter(d.rglob(fname)), None) if d.name != "Fonts" or "Windows" not in str(d) else None
+            if p and p.is_file():
+                found[media] = p
+    return found
 
 # ---------------------------------------------------------------- card design
 FRONT = """<div class="sa">
   <div class="sa-head"><span class="sa-pill">{{Deck}}</span>{{#Number}}<span class="sa-num">#{{Number}}</span>{{/Number}}</div>
   <div class="sa-audio">{{Audio}}</div>
   {{#TextOnFront}}<div class="sa-sentence" dir="auto">{{Sentence}}</div>{{/TextOnFront}}
-  {{^TextOnFront}}<div class="sa-hint">Listen &middot; recall the sentence</div>{{/TextOnFront}}
+  {{^TextOnFront}}{{^Dictation}}<div class="sa-hint">Listen &middot; recall the sentence</div>{{/Dictation}}{{/TextOnFront}}
+  {{#Dictation}}<div class="sa-type" dir="auto"><div class="sa-type-h">Type what you hear</div>{{type:Sentence}}</div>{{/Dictation}}
   {{#FooterOnFront}}<div class="sa-foot sa-foot-front" dir="auto">{{Footer}}</div>{{/FooterOnFront}}
 </div>"""
 
 BACK = """{{FrontSide}}
 <div id="answer" class="sa sa-back">
+  {{#Dictation}}<div class="sa-type sa-type-res" dir="auto">{{type:Sentence}}</div>{{/Dictation}}
   {{^TextOnFront}}<div class="sa-sentence" dir="auto">{{Sentence}}</div>{{/TextOnFront}}
   {{#Translation}}<div class="sa-trans" dir="auto">{{Translation}}</div>{{/Translation}}
-  {{#Source}}<div class="sa-meta">{{Source}}</div>{{/Source}}
+  <div class="sa-info">
+    <div class="sa-meta"><span class="sa-meta-deck">{{Deck}}</span>{{#Number}}<span class="sa-dot"></span><span>#{{Number}}</span>{{/Number}}{{#Source}}<span class="sa-dot"></span><span>{{Source}}</span>{{/Source}}</div>
+    {{#Focus}}<div class="sa-focus-chip" dir="auto"><span>Word</span>{{Focus}}</div>{{/Focus}}
+    {{#Labels}}<div class="sa-tags" dir="auto">{{Labels}}</div>{{/Labels}}
+  </div>
   {{^FooterOnFront}}{{#Footer}}<div class="sa-foot" dir="auto">{{Footer}}</div>{{/Footer}}{{/FooterOnFront}}
 </div>"""
 
-CSS = """.card {
+FONT_FACE = """@font-face { font-family: "SA Persian"; font-weight: 400; font-display: swap;
+  src: local("Vazirmatn"), local("Vazirmatn Regular"), local("Vazirmatn-Regular"), url("__REG__");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SA Persian"; font-weight: 600 900; font-display: swap;
+  src: local("Vazirmatn Bold"), local("Vazirmatn-Bold"), url("__BOLD__");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+"""
+
+CSS = FONT_FACE.replace("__REG__", "_vazirmatn.ttf").replace("__BOLD__", "_vazirmatn-bold.ttf") + """.card {
   --bg: #f3f4f9; --panel: #ffffff; --text: #1a1e2c; --muted: #7c839a; --line: #e5e7ef;
   --accent: #5b5bf0; --accent2: #9a6bff; --soft: #efeffe; --shadow: 0 1px 2px rgba(20,25,50,.05), 0 12px 32px rgba(20,25,50,.08);
   margin: 0; padding: 28px 14px; min-height: 100vh; box-sizing: border-box;
   background: var(--bg); color: var(--text); text-align: center;
-  font-family: -apple-system, "Segoe UI", Inter, Roboto, Vazirmatn, Tahoma, system-ui, sans-serif;
+  font-family: "SA Persian", -apple-system, "Segoe UI", Inter, Roboto, Vazirmatn, Tahoma, system-ui, sans-serif;
   font-size: 18px; line-height: 1.6; -webkit-font-smoothing: antialiased;
 }
 .card.nightMode, .card.night_mode, .nightMode .card, .night_mode .card {
@@ -84,12 +126,50 @@ CSS = """.card {
 .sa-back { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; padding-top: 10px; }
 .sa-back::before { content: ""; display: block; height: 4px; width: 56px; border-radius: 4px; margin: 0 auto 4px;
   background: linear-gradient(90deg, var(--accent), var(--accent2)); }
-.sa-back:not(:has(> .sa-sentence, > .sa-trans, > .sa-meta, > .sa-foot)) { display: none; }
-.sa-trans { color: var(--muted); font-size: 1.05em; margin-top: 12px; unicode-bidi: plaintext; }
-.sa-meta { color: var(--muted); font-size: 12px; margin-top: 16px; opacity: .8; }
-.sa-foot { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); font-size: 13.5px; color: var(--muted); unicode-bidi: plaintext; }
-.sa-foot a { color: var(--accent); text-decoration: none; font-weight: 600; border-bottom: 1px solid transparent; }
-.sa-foot a:hover { border-bottom-color: var(--accent); }
+.sa-trans { position: relative; margin: 16px auto 0; max-width: 560px; padding: 12px 18px; border-radius: 14px;
+  font-size: 1.06em; line-height: 1.75; color: var(--text); text-align: start; unicode-bidi: plaintext;
+  background: color-mix(in srgb, var(--soft) 65%, transparent); border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent2); }
+.sa-rtl { direction: rtl; text-align: right; }
+.sa-trans:has(.sa-rtl) { direction: rtl; }
+.sa-sentence .sa-rtl { line-height: 1.8; }
+.sa-info { margin-top: 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.sa-meta { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px;
+  color: var(--muted); font-size: 12px; font-weight: 500; }
+.sa-meta-deck { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
+.sa-meta-deck::before { content: ""; width: 8px; height: 8px; border-radius: 3px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+.sa-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--muted); opacity: .6; }
+.sa-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.sa-tag { display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  color: var(--accent); background: var(--soft); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  unicode-bidi: isolate; }
+.sa-tag::before { content: "#"; opacity: .55; margin-inline-end: 2px; }
+.sa-foot { margin: 18px auto 0; max-width: 520px; padding: 12px 16px; border-radius: 16px; font-size: 13.5px; line-height: 1.7;
+  color: var(--muted); unicode-bidi: plaintext; background: color-mix(in srgb, var(--soft) 55%, transparent);
+  border: 1px solid var(--line); }
+.sa-foot a { display: inline-flex; align-items: center; gap: 4px; margin: 1px 2px; padding: 1px 10px; border-radius: 999px;
+  color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); text-decoration: none; font-weight: 600;
+  font-size: 12.5px; box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 30%, transparent); transition: transform .15s; }
+.sa-foot a::after { content: "\\2197"; font-size: .9em; opacity: .85; }
+.sa-foot a:hover { transform: translateY(-1px); }
+.sa-foot-front { margin-top: 16px; }
+.sa-type { margin: 14px auto 0; max-width: 560px; }
+.sa-type-h { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.sa-type input, #typeans { width: 100%; box-sizing: border-box; font: inherit; font-size: 1.05em; padding: 12px 16px; border-radius: 14px;
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--text); outline: none; unicode-bidi: plaintext; text-align: center; }
+.sa-type input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+#typeans { display: block; line-height: 1.8; font-family: inherit; text-align: center; }
+.typeGood { background: color-mix(in srgb, #22c55e 22%, transparent); color: inherit; border-radius: 4px; }
+.typeBad { background: color-mix(in srgb, #ef4444 25%, transparent); color: inherit; border-radius: 4px; text-decoration: line-through; }
+.typeMissed { background: color-mix(in srgb, #f59e0b 28%, transparent); color: inherit; border-radius: 4px; }
+.card:has(#answer) .sa > .sa-type:not(.sa-type-res) { display: none; }
+.sa-type-res { margin-bottom: 4px; }
+mark.sa-focus { background: linear-gradient(transparent 55%, color-mix(in srgb, var(--accent2) 38%, transparent) 55%); color: inherit; padding: 0 2px; border-radius: 3px; }
+.sa-focus-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 4px; border-radius: 999px; font-weight: 700;
+  background: var(--soft); color: var(--text); unicode-bidi: isolate; }
+.sa-focus-chip span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #fff; padding: 2px 9px;
+  border-radius: 999px; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
 @media (max-width: 480px) { .card { padding: 14px 8px; font-size: 16px; } .sa { padding: 18px 16px 22px; border-radius: 18px; } }
 """
 
@@ -181,19 +261,72 @@ def _guid(*parts) -> str:
     return hashlib.sha1("\x1f".join(map(str, parts)).encode("utf-8")).hexdigest()[:16]
 
 
-def _field_html(text: str) -> str:
-    """Join wrapped subtitle lines into one sentence; keep a break before dialogue dashes."""
+def _field_lines(text: str) -> list:
     out = []
     for l in text_tools.clean_lines(text or "", CLEAN):
         if out and not re.match(r"[-–—]", l):
             out[-1] += " " + l
         else:
             out.append(l)
-    return "<br>".join(html.escape(l, quote=False) for l in out)
+    return out
+
+
+def _field_html(text: str) -> str:
+    """Join wrapped subtitle lines into one sentence; keep a break before dialogue dashes."""
+    return "<br>".join(html.escape(l, quote=False) for l in _field_lines(text))
+
+
+def karaoke(text: str, words: list, span, focus: str = "") -> tuple:
+    """-> (html with <span class="w" data-i>, [[start_ms, end_ms] | None per token]) for the HTML deck."""
+    rows = wordtimes.timed_tokens(_field_lines(text), words or [], span)
+    times, lines = [], []
+    fnorm = wordtimes._norm(focus) if focus else ""
+    for row in rows:
+        parts = []
+        for tok, a, b in row:
+            h = html.escape(tok, quote=False)
+            if fnorm and wordtimes._norm(tok) == fnorm:
+                h = f'<mark class="sa-focus">{h}</mark>'
+            parts.append(f'<span class="w" data-i="{len(times)}">{h}</span>')
+            times.append(None if a is None else [a, b])
+        lines.append(" ".join(parts))
+    h = "<br>".join(lines)
+    if h and align.is_rtl(text):
+        h = f'<div class="sa-rtl" dir="rtl">{h}</div>'
+    return h, times
+
+
+def _mark(h: str, word: str) -> str:
+    """Highlight every whole-word occurrence of `word` in already escaped HTML text."""
+    if not word:
+        return h
+    pat = re.compile(r"(?<![\w])(" + re.escape(html.escape(word, quote=False)) + r")(?![\w])", re.IGNORECASE)
+    return pat.sub(lambda m: f'<mark class="sa-focus">{m.group(1)}</mark>', h)
+
+
+def _rich(text: str, focus: str = "") -> str:
+    """Field HTML; Persian / Arabic / Hebrew text is wrapped so it is right-aligned in Vazirmatn."""
+    h = _mark(_field_html(text), focus)
+    return f'<div class="sa-rtl" dir="rtl">{h}</div>' if h and align.is_rtl(text) else h
 
 
 def _strip(s: str) -> str:
     return re.sub(r"<[^>]+>", " ", s).strip()
+
+
+def parse_tags(text) -> list:
+    """'listening, season 1، english' -> ['listening', 'season 1', 'english'] (comma / Persian comma / ; / new line)."""
+    seen, out = set(), []
+    for t in re.split(r"[,،;\n]+", str(text or "")):
+        t = re.sub(r"\s+", " ", t).strip().lstrip("#").strip()
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t[:40])
+    return out
+
+
+def labels_html(tags: list) -> str:
+    return "".join(f'<span class="sa-tag">{html.escape(t)}</span>' for t in tags)
 
 
 def build_apkg(out_path: Path, deck_name: str, deck_id: int, notes: list, opts: dict) -> None:
@@ -201,8 +334,10 @@ def build_apkg(out_path: Path, deck_name: str, deck_id: int, notes: list, opts: 
     now = int(time.time())
     base_id = int(time.time() * 1000)
     footer = opts.get("footer_html", "")
-    tags = [t for t in re.split(r"[\s,]+", opts.get("tags") or "") if t]
-    tag_str = f" {' '.join(tags)} " if tags else ""
+    tags = parse_tags(opts.get("tags"))
+    anki_tags = [re.sub(r"\s+", "_", t) for t in tags]           # Anki tags cannot contain spaces
+    tag_str = f" {' '.join(anki_tags)} " if anki_tags else ""
+    labels = labels_html(tags)
 
     with tempfile.TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "collection.anki2"
@@ -219,11 +354,12 @@ def build_apkg(out_path: Path, deck_name: str, deck_id: int, notes: list, opts: 
 
         for i, n in enumerate(notes):
             sentence = n["sentence_html"]
-            flds = [sentence, f"[sound:{n['media_name']}]", "", str(n.get("number", "")),
+            flds = [sentence, f"[sound:{n['media_name']}]", n.get("translation_html", ""), str(n.get("number", "")),
                     html.escape(n.get("source", "") or ""), "1" if opts.get("text_on_front") else "",
-                    footer, "1" if footer and opts.get("footer_on_front") else ""]
+                    footer, "1" if footer and opts.get("footer_on_front") else "", labels,
+                    "1" if opts.get("dictation") else "", html.escape(n.get("focus", "") or "")]
             nid = cid = base_id + i
-            guid = _guid(deck_id, n.get("source", ""), n.get("number", ""), _strip(sentence))
+            guid = _guid(deck_id, n.get("key", ""), _strip(sentence))
             con.execute("INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                         (nid, guid, MODEL_ID, now, -1, tag_str, "\x1f".join(flds), _strip(sentence),
                          _csum(_strip(sentence)), 0, ""))
@@ -236,9 +372,15 @@ def build_apkg(out_path: Path, deck_name: str, deck_id: int, notes: list, opts: 
         tmp_out = out_path.with_name(out_path.name + ".part")
         with zipfile.ZipFile(tmp_out, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(db_path, "collection.anki2")
+            media = {}
             for i, n in enumerate(notes):
                 z.write(n["audio"], str(i))
-            z.writestr("media", json.dumps({str(i): n["media_name"] for i, n in enumerate(notes)}))
+                media[str(i)] = n["media_name"]
+            if opts.get("rtl"):                      # ship the Persian font with the deck (names starting with _ are kept by Anki)
+                for name, path in find_fonts().items():
+                    z.write(path, str(len(media)))
+                    media[str(len(media))] = name
+            z.writestr("media", json.dumps(media))
         os.replace(tmp_out, out_path)
 
 
@@ -247,6 +389,7 @@ HTML_PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
+__FONTS__
 :root { --bg:#f3f4f9; --panel:#fff; --text:#1a1e2c; --muted:#7c839a; --line:#e5e7ef; --accent:#5b5bf0; --accent2:#9a6bff; --soft:#efeffe;
   --shadow:0 1px 2px rgba(20,25,50,.05),0 12px 32px rgba(20,25,50,.08); color-scheme: light; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --bg:#111319; --panel:#1a1d27; --text:#eceef6; --muted:#8b92a8; --line:#2a2e3c;
@@ -254,7 +397,7 @@ HTML_PAGE = r"""<!doctype html>
 :root[data-theme=dark] { --bg:#111319; --panel:#1a1d27; --text:#eceef6; --muted:#8b92a8; --line:#2a2e3c;
   --accent:#8080ff; --accent2:#b28bff; --soft:#24274a; --shadow:0 12px 32px rgba(0,0,0,.35); color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 -apple-system,"Segoe UI",Inter,Roboto,Vazirmatn,Tahoma,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 "SA Persian",-apple-system,"Segoe UI",Inter,Roboto,Vazirmatn,Tahoma,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
 header { position:sticky; top:0; z-index:5; background:color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter:blur(10px);
   border-bottom:1px solid var(--line); padding:14px 20px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
 .logo { width:36px; height:36px; border-radius:11px; display:grid; place-items:center; color:#fff; font-weight:700;
@@ -281,9 +424,35 @@ a { color:var(--accent); text-decoration:none; font-weight:600; } a:hover { text
 .hint { color:var(--muted); font-size:14px; }
 .sentence { font-size:1.55em; font-weight:600; line-height:1.55; margin-top:12px; unicode-bidi:plaintext; overflow-wrap:anywhere; }
 .answer { border-top:0; }
+.trans { margin:16px auto 0; max-width:560px; padding:12px 18px; border-radius:14px; font-size:1.06em; line-height:1.75; text-align:start;
+  unicode-bidi:plaintext; background:color-mix(in srgb, var(--soft) 65%, transparent); border:1px solid var(--line); border-inline-start:3px solid var(--accent2); }
+.trans:empty { display:none; }
+.sa-rtl { direction:rtl; text-align:right; }
+.trans:has(.sa-rtl) { direction:rtl; }
+.mini .tr { color:var(--muted); font-weight:400; margin-top:4px; font-size:.95em; }
+.mini .tr:empty { display:none; }
+.veil .mini .t > .tr { filter:blur(7px); }
+.veil .mini .t > span.show + .tr { filter:none; }
 .divider { height:4px; width:56px; border-radius:4px; margin:16px auto 4px; background:linear-gradient(90deg,var(--accent),var(--accent2)); }
-.meta { color:var(--muted); font-size:12px; margin-top:14px; opacity:.85; }
-.foot { margin-top:16px; padding-top:12px; border-top:1px dashed var(--line); font-size:13.5px; color:var(--muted); unicode-bidi:plaintext; }
+.info { margin-top:20px; display:flex; flex-direction:column; align-items:center; gap:10px; }
+.meta { display:inline-flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:8px; color:var(--muted); font-size:12px; font-weight:500; }
+.meta .deck { display:inline-flex; align-items:center; gap:6px; color:var(--text); font-weight:600; }
+.meta .deck::before { content:""; width:8px; height:8px; border-radius:3px; background:linear-gradient(135deg,var(--accent),var(--accent2)); }
+.meta .dot { width:3px; height:3px; border-radius:50%; background:var(--muted); opacity:.6; }
+.tags { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
+.tags:empty { display:none; }
+.sa-tag { display:inline-flex; align-items:center; padding:3px 11px; border-radius:999px; font-size:12px; font-weight:600; color:var(--accent);
+  background:var(--soft); border:1px solid color-mix(in srgb, var(--accent) 22%, transparent); unicode-bidi:isolate; }
+.sa-tag::before { content:"#"; opacity:.55; margin-inline-end:2px; }
+.mini .tags { justify-content:flex-start; margin-top:6px; } .mini .sa-tag { font-size:11px; padding:1px 8px; }
+.foot, .deckfoot { margin:18px auto 0; max-width:520px; padding:12px 16px; border-radius:16px; font-size:13.5px; line-height:1.7; color:var(--muted);
+  unicode-bidi:plaintext; background:color-mix(in srgb, var(--soft) 55%, transparent); border:1px solid var(--line); text-align:center; }
+.deckfoot { margin:0 auto 22px; }
+.foot a, .deckfoot a { display:inline-flex; align-items:center; gap:4px; margin:1px 2px; padding:1px 10px; border-radius:999px; color:#fff;
+  background:linear-gradient(135deg,var(--accent),var(--accent2)); text-decoration:none; font-weight:600; font-size:12.5px;
+  box-shadow:0 3px 10px color-mix(in srgb, var(--accent) 30%, transparent); transition:transform .15s; }
+.foot a::after, .deckfoot a::after { content:"\2197"; font-size:.9em; opacity:.85; }
+.foot a:hover, .deckfoot a:hover { transform:translateY(-1px); text-decoration:none; }
 .nav { display:flex; justify-content:center; align-items:center; gap:10px; margin:22px auto 0; max-width:640px; }
 .nav .btn { padding:9px 18px; } .nav .primary { background:var(--accent); border-color:var(--accent); color:#fff; min-width:130px; }
 .bar { height:5px; background:var(--line); border-radius:9px; overflow:hidden; max-width:640px; margin:0 auto 16px; }
@@ -297,6 +466,31 @@ a { color:var(--accent); text-decoration:none; font-weight:600; } a:hover { text
 .veil .mini .t > span { filter:blur(7px); cursor:pointer; transition:filter .2s; user-select:none; }
 .veil .mini .t > span.show { filter:none; user-select:text; }
 .hidden { display:none !important; }
+.tools { display:flex; justify-content:center; gap:6px; flex-wrap:wrap; margin:4px 0 6px; }
+.tool { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); background:var(--panel); color:var(--muted); border-radius:999px;
+  padding:5px 12px; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; transition:all .15s; }
+.tool:hover { color:var(--text); border-color:var(--accent); }
+.tool.on { color:var(--accent); background:var(--soft); border-color:color-mix(in srgb, var(--accent) 40%, transparent); }
+.tool .dot { width:9px; height:9px; border-radius:50%; background:#ef4444; }
+.tool.rec { color:#fff; background:#ef4444; border-color:#ef4444; animation:pulse 1.2s infinite; } .tool.rec .dot { background:#fff; }
+@keyframes pulse { 50% { box-shadow:0 0 0 6px rgba(239,68,68,.18); } }
+.dict { max-width:520px; margin:10px auto 2px; }
+.dict input { width:100%; font:inherit; font-size:1.05em; padding:12px 16px; border-radius:14px; border:1.5px solid var(--line); background:var(--bg);
+  color:var(--text); outline:none; text-align:center; unicode-bidi:plaintext; }
+.dict input:focus { border-color:var(--accent); box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.dres { max-width:560px; margin:10px auto 0; padding:10px 14px; border-radius:14px; border:1px dashed var(--line); line-height:1.9; unicode-bidi:plaintext; }
+.dres .score { display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:2px; }
+.typeGood { background:color-mix(in srgb, #22c55e 22%, transparent); border-radius:4px; padding:0 2px; }
+.typeBad { background:color-mix(in srgb, #ef4444 25%, transparent); border-radius:4px; padding:0 2px; text-decoration:line-through; }
+.typeMissed { background:color-mix(in srgb, #f59e0b 28%, transparent); border-radius:4px; padding:0 2px; }
+.sentence .w { cursor:pointer; border-radius:6px; padding:0 1px; transition:background .12s, color .12s; }
+.sentence .w:hover { background:var(--soft); }
+.sentence .w.on { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; }
+mark.sa-focus { background:linear-gradient(transparent 55%, color-mix(in srgb, var(--accent2) 38%, transparent) 55%); color:inherit; padding:0 2px; border-radius:3px; }
+.w.on mark.sa-focus { background:none; color:#fff; }
+.sa-focus-chip { display:inline-flex; align-items:center; gap:8px; padding:4px 10px 4px 4px; border-radius:999px; font-weight:700; background:var(--soft); unicode-bidi:isolate; }
+.sa-focus-chip span { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#fff; padding:2px 9px; border-radius:999px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2)); }
 @media (max-width:560px) { header { padding:12px; } .sa { padding:18px 16px 22px; } body { font-size:15px; } }
 </style></head>
 <body>
@@ -318,11 +512,24 @@ a { color:var(--accent); text-decoration:none; font-weight:600; } a:hover { text
     <div class="sa" id="card">
       <div class="head"><span class="pill" id="pill"></span><span class="num" id="num"></span></div>
       <button class="play" id="bigplay" title="Play (P)"></button>
+      <div class="tools">
+        <button class="tool" id="loop" title="Repeat the clip (L)">&#8635; Loop</button>
+        <button class="tool" id="rec" title="Record yourself, then compare (V)"><i class="dot"></i> Record</button>
+        <button class="tool hidden" id="mine" title="Play my recording (M)">&#9654; Mine</button>
+        <button class="tool hidden" id="cmp" title="Original, then my recording (C)">&#8644; Compare</button>
+      </div>
+      <div class="dict hidden" id="dict"><input id="typed" dir="auto" autocomplete="off" spellcheck="false" placeholder="Type what you hear&hellip; (Enter)"></div>
       <div class="hint" id="hint">Listen &middot; recall the sentence</div>
       <div id="ans">
         <div class="divider"></div>
+        <div class="dres hidden" id="dres" dir="auto"></div>
         <div class="sentence" dir="auto" id="sent"></div>
-        <div class="meta" id="meta"></div>
+        <div class="trans" dir="auto" id="trans"></div>
+        <div class="info">
+          <div class="meta" id="meta"></div>
+          <div class="sa-focus-chip hidden" id="focus" dir="auto"></div>
+          <div class="tags" id="tags" dir="auto"></div>
+        </div>
       </div>
       <div class="foot hidden" dir="auto" id="cfoot"></div>
     </div>
@@ -331,7 +538,7 @@ a { color:var(--accent); text-decoration:none; font-weight:600; } a:hover { text
       <button class="btn primary" id="flip">Show answer</button>
       <button class="btn" id="next">Next &rarr;</button>
     </div>
-    <div class="keys">Space: show / next &middot; &larr; &rarr;: move &middot; P / R: play again &middot; S: speed</div>
+    <div class="keys">Space: show / next &middot; &larr; &rarr;: move &middot; P / R: play again &middot; S: speed &middot; L: loop &middot; V: record &middot; M / C: mine / compare &middot; click a word to play from it</div>
   </section>
   <section id="all" class="hidden"><div class="grid" id="grid"></div></section>
 </main>
@@ -358,15 +565,103 @@ function play(i) {
 ['play', 'pause', 'ended'].forEach(e => audio.addEventListener(e, setIcons));
 function render() {
   const c = DECK.cards[order[cur]];
-  $('#num').textContent = '#' + c.n; $('#sent').innerHTML = c.s; $('#meta').textContent = c.src;
+  $('#num').textContent = '#' + c.n; $('#sent').innerHTML = c.kh || c.s; $('#trans').innerHTML = c.t || '';
+  $('#focus').innerHTML = c.f ? '<span>Word</span>' + c.f : ''; $('#focus').classList.toggle('hidden', !c.f);
+  setupKaraoke(c); $('#tags').innerHTML = DECK.labels || '';
+  const meta = $('#meta'); meta.innerHTML = '';
+  [['deck', DECK.name], ['', '#' + c.n], ['', c.src]].filter(x => x[1] && x[1] !== '#').forEach((x, k) => {
+    if (k) { const d = document.createElement('span'); d.className = 'dot'; meta.appendChild(d); }
+    const s = document.createElement('span'); s.className = x[0]; s.textContent = x[1]; meta.appendChild(s);
+  });
   $('#pos').textContent = (cur + 1) + ' / ' + order.length;
   $('#prog').style.width = ((cur + 1) / order.length * 100) + '%';
   const open = shown || DECK.textOnFront;
-  $('#ans').classList.toggle('hidden', !open); $('#hint').classList.toggle('hidden', open);
+  $('#ans').classList.toggle('hidden', !open); $('#hint').classList.toggle('hidden', open || DECK.dictation);
+  $('#dict').classList.toggle('hidden', !DECK.dictation || open);
+  const typed = $('#typed').value.trim();
+  $('#dres').classList.toggle('hidden', !(DECK.dictation && open && typed));
+  if (DECK.dictation && open && typed) {
+    const d = wordDiff(typed, $('#sent').textContent.replace(/\s+/g, ' ').trim());
+    const good = d.filter(x => x[0] === 'good').length, total = d.filter(x => x[0] !== 'bad').length;
+    $('#dres').innerHTML = '<span class="score">' + good + ' / ' + total + ' words</span>' +
+      d.map(([k, w]) => '<span class="type' + k[0].toUpperCase() + k.slice(1) + '">' + esc(w) + '</span>').join(' ');
+  }
+  const r = recs[order[cur]]; $('#mine').classList.toggle('hidden', !r); $('#cmp').classList.toggle('hidden', !r);
   $('#flip').textContent = open ? 'Next card' : 'Show answer';
   setIcons();
 }
-function go(d) { cur = (cur + d + order.length) % order.length; shown = false; render(); save(); play(order[cur]); }
+function go(d) {
+  cur = (cur + d + order.length) % order.length; shown = false; $('#typed').value = ''; render(); save(); play(order[cur]);
+  if (DECK.dictation) $('#typed').focus();
+}
+const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+function wordDiff(typed, expected) {         // LCS on words, case and punctuation ignored
+  const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const a = typed.split(/\s+/).filter(Boolean), b = expected.split(/\s+/).filter(Boolean);
+  const L = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
+    L[i][j] = norm(a[i]) === norm(b[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && norm(a[i]) === norm(b[j])) { out.push(['good', b[j]]); i++; j++; }
+    else if (j < b.length && (i >= a.length || L[i][j + 1] >= L[i + 1][j])) { out.push(['missed', b[j]]); j++; }
+    else { out.push(['bad', a[i]]); i++; }
+  }
+  return out;
+}
+// ---- karaoke: highlight the word being spoken, click a word to play from it
+let kTimes = [], kSpans = [];
+function setupKaraoke(c) {
+  kSpans = Array.from(document.querySelectorAll('#sent .w')); kTimes = (c.kt || []).slice();
+  kSpans.forEach((sp, i) => sp.onclick = () => {
+    if (!kTimes[i]) return;
+    if (playing !== order[cur]) { audio.src = c.a; playing = order[cur]; }
+    audio.currentTime = kTimes[i][0] / 1000; audio.play().catch(() => {});
+  });
+  estimateTimes();
+}
+function estimateTimes() {             // clips without word timings: spread the words over the clip
+  if (!kSpans.length || kTimes.every(Boolean) || playing !== order[cur] || !isFinite(audio.duration)) return;
+  const lens = kSpans.map(s => s.textContent.length + 1), total = lens.reduce((x, y) => x + y, 0), dur = audio.duration * 1000;
+  let pos = 0; kTimes = lens.map(l => { const a = pos; pos += dur * l / total; return [a, pos]; });
+}
+audio.addEventListener('loadedmetadata', estimateTimes);
+function tick() {
+  const t = audio.currentTime * 1000, live = playing === order[cur] && !audio.paused;
+  kSpans.forEach((sp, i) => sp.classList.toggle('on', live && !!kTimes[i] && t >= kTimes[i][0] && t < kTimes[i][1] + 60));
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+// ---- shadowing: record yourself and compare
+const recs = {}; let recorder = null, chunks = [];
+const mine = new Audio();
+$('#loop').onclick = () => { audio.loop = !audio.loop; $('#loop').classList.toggle('on', audio.loop); };
+$('#rec').onclick = async () => {
+  if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(stream); chunks = [];
+    const idx = order[cur];
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      if (recs[idx]) URL.revokeObjectURL(recs[idx]);
+      recs[idx] = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
+      $('#rec').classList.remove('rec'); $('#rec').innerHTML = '<i class="dot"></i> Record'; render();
+    };
+    audio.pause(); recorder.start();
+    $('#rec').classList.add('rec'); $('#rec').innerHTML = '<i class="dot"></i> Stop';
+  } catch (e) { alert('Microphone not available: ' + e.message); }
+};
+function playMine(after) { const r = recs[order[cur]]; if (!r) return; mine.src = r; mine.onended = after || null; mine.play().catch(() => {}); }
+$('#mine').onclick = () => { audio.pause(); playMine(); };
+$('#cmp').onclick = () => {
+  mine.pause(); const i = order[cur];
+  if (playing !== i) { audio.src = DECK.cards[i].a; playing = i; }
+  const wasLoop = audio.loop; audio.loop = false; audio.currentTime = 0;
+  audio.onended = () => { audio.onended = null; audio.loop = wasLoop; setTimeout(() => playMine(), 250); };
+  audio.play().catch(() => {});
+};
 const KEY = 'sa-pos:' + DECK.name + ':' + DECK.cards.length;
 function save() { try { localStorage.setItem(KEY, JSON.stringify({ order, cur })); } catch (e) {} }
 try {
@@ -384,10 +679,11 @@ function renderGrid() {
   order.forEach(i => {
     const c = DECK.cards[i], el = document.createElement('div');
     el.className = 'mini';
-    el.innerHTML = '<button class="play sm" title="Play"></button><div class="t" dir="auto"><span></span><div class="m"></div></div>';
-    el.querySelector('span').innerHTML = c.s;
+    el.innerHTML = '<button class="play sm" title="Play"></button><div class="t" dir="auto"><span></span><div class="tr" dir="auto"></div><div class="m"></div></div>';
+    el.querySelector('span').innerHTML = c.s; el.querySelector('.tr').innerHTML = c.t || '';
     el.querySelector('span').onclick = (e) => e.currentTarget.classList.toggle('show');
     el.querySelector('.m').textContent = '#' + c.n + (c.src ? ' · ' + c.src : '');
+    if (DECK.labels) { const t = document.createElement('div'); t.className = 'tags'; t.innerHTML = DECK.labels; el.querySelector('.t').appendChild(t); }
     const b = el.querySelector('.play'); b.dataset.i = i; b.onclick = () => play(i);
     g.appendChild(el);
   });
@@ -413,13 +709,19 @@ function setTheme(t) {
 }
 $('#theme').onclick = () => setTheme(THEMES[(THEMES.indexOf($('#theme').textContent.toLowerCase()) + 1) % 3]);
 try { setTheme(localStorage.getItem('sa-theme') || 'auto'); } catch (e) { setTheme('auto'); }
+$('#typed').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); flip(); } });
 document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
   if (e.target.closest('button') && e.key === ' ') e.preventDefault();
   if ($('#study').classList.contains('hidden')) return;
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); }
   else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1);
   else if (e.key.toLowerCase() === 'p' || e.key.toLowerCase() === 'r') { if (playing === order[cur] && !audio.paused) audio.currentTime = 0; else play(order[cur]); }
   else if (e.key.toLowerCase() === 's') $('#speed').click();
+  else if (e.key.toLowerCase() === 'l') $('#loop').click();
+  else if (e.key.toLowerCase() === 'v') $('#rec').click();
+  else if (e.key.toLowerCase() === 'm') $('#mine').click();
+  else if (e.key.toLowerCase() === 'c') $('#cmp').click();
 });
 render(); renderGrid();
 </script>
@@ -434,12 +736,20 @@ def build_html(out_path: Path, deck_name: str, notes: list, opts: dict) -> None:
     for n in notes:
         mime = MIME.get(Path(n["media_name"]).suffix.lower(), "audio/mpeg")
         data = base64.b64encode(Path(n["audio"]).read_bytes()).decode("ascii")
-        cards.append({"n": n.get("number", ""), "s": n["sentence_html"], "src": n.get("source", ""),
+        kh, kt = karaoke(n["sentence"], n.get("words"), n.get("span"), n.get("focus", ""))
+        cards.append({"n": n.get("number", ""), "s": n["sentence_html"], "t": n.get("translation_html", ""), "src": n.get("source", ""),
+                      "kh": kh, "kt": kt, "f": html.escape(n.get("focus", "") or ""),
                       "a": f"data:{mime};base64,{data}"})
     payload = {"name": deck_name, "footer": opts.get("footer_html", ""), "footerOnCard": True,
-               "textOnFront": bool(opts.get("text_on_front")), "cards": cards}
+               "labels": labels_html(parse_tags(opts.get("tags"))),
+               "textOnFront": bool(opts.get("text_on_front")), "dictation": bool(opts.get("dictation")), "cards": cards}
     data_js = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    page = HTML_PAGE.replace("__TITLE__", html.escape(deck_name)).replace("__DATA__", data_js)
+    fonts = ""
+    if opts.get("rtl"):
+        f = find_fonts()
+        uri = lambda k: "data:font/ttf;base64," + base64.b64encode(f[k].read_bytes()).decode("ascii") if k in f else "about:invalid"
+        fonts = FONT_FACE.replace("__REG__", uri("_vazirmatn.ttf")).replace("__BOLD__", uri("_vazirmatn-bold.ttf"))
+    page = HTML_PAGE.replace("__FONTS__", fonts).replace("__TITLE__", html.escape(deck_name)).replace("__DATA__", data_js)
     tmp_out = out_path.with_name(out_path.name + ".part")
     tmp_out.write_text(page, encoding="utf-8")
     os.replace(tmp_out, out_path)
@@ -494,9 +804,17 @@ def _match_text(stem: str, by_lower: dict):
         if s + e in by_lower:
             return by_lower[s + e]
     for name, p in sorted(by_lower.items()):
-        if name.startswith(s + ".") and name.endswith(TEXT_EXTS) and "." not in name[len(s) + 1:name.rfind(".")]:
+        mid = name[len(s) + 1:name.rfind(".")]
+        if name.startswith(s + ".") and name.endswith(TEXT_EXTS) and "." not in mid and mid != TRANS[1:]:
             return p
     return None
+
+
+def _safe_read(p) -> str:
+    try:
+        return read_sentence(p) if p else ""
+    except Exception:
+        return ""
 
 
 def scan_folder(folder: str) -> list:
@@ -510,20 +828,15 @@ def scan_folder(folder: str) -> list:
         if p.suffix.lower() not in MEDIA_EXTS:
             continue
         text_file = _match_text(p.stem, by_lower)
-        sentence = ""
-        if text_file:
-            try:
-                sentence = read_sentence(text_file)
-            except Exception:
-                sentence = ""
-        items.append({"audio": str(p), "name": p.name, "sentence": sentence,
-                      "text_file": text_file.name if text_file else ""})
+        trans_file = next((by_lower[k] for k in (p.stem.lower() + TRANS + e for e in TEXT_EXTS) if k in by_lower), None)
+        items.append({"audio": str(p), "name": p.name, "sentence": _safe_read(text_file),
+                      "translation": _safe_read(trans_file), "text_file": text_file.name if text_file else ""})
     return items
 
 
 # ---------------------------------------------------------------- saved decks (name + id + settings)
 DECKS_FILE = Path(__file__).resolve().parent / "decks.json"
-DECK_KEYS = ("name", "id", "order", "tags", "text_on_front", "footer", "footer_on_front", "make_apkg", "make_html")
+DECK_KEYS = ("name", "id", "order", "tags", "text_on_front", "footer", "footer_on_front", "make_apkg", "make_html", "dictation")
 _decks_lock = threading.Lock()
 
 
@@ -583,9 +896,12 @@ def _run(job: dict, p: dict) -> None:
                     name = f"{Path(name).stem}_{i}{src.suffix.lower()}"
                 used.add(name)
                 n["media_name"] = name
-                n["sentence_html"] = _field_html(n["sentence"])
+                n["sentence_html"] = _rich(n["sentence"], n.get("focus", ""))
+                n["translation_html"] = _rich(n.get("translation", ""))
+            rtl = any(align.is_rtl(n["sentence"]) or align.is_rtl(n.get("translation", "")) for n in notes)
             opts = {"footer_html": linkify(p.get("footer", "")), "footer_on_front": p.get("footer_on_front"),
-                    "text_on_front": p["text_on_front"], "tags": p["tags"]}
+                    "text_on_front": p["text_on_front"], "tags": p["tags"], "rtl": rtl,
+                    "dictation": bool(p.get("dictation"))}
             out = Path(p["out_path"])
             if p.get("make_apkg", True):
                 build_apkg(out, p["deck_name"], p["deck_id"], notes, opts)
@@ -610,6 +926,8 @@ def _collect_from_app(job, p, tmp: Path) -> list:
     cues = srt_parser.parse_srt(srt_parser.read_text(p["srt_path"]))
     by_id = {c.id: c for c in cues}
     chosen = [by_id[i] for i in sorted(p["ids"]) if i in by_id]
+    second = align.align_paths(cues, p.get("srt2_path", ""), p.get("shift2", 0))["texts"]
+    all_words = wordtimes.load(p["srt_path"])
     source = Path(p["audio_path"]).stem
     job["total"] = len(chosen) + 1
     notes = []
@@ -618,9 +936,13 @@ def _collect_from_app(job, p, tmp: Path) -> list:
             if not text_tools.clean_lines(c.text, CLEAN):
                 raise RuntimeError("empty subtitle text")
             dst = tmp / f"{source}_{c.index:05d}.mp3"
-            audio_tools.cut(p["audio_path"], max(0, c.start - p["pre_ms"]), c.end + p["post_ms"], dst, ".mp3")
-            notes.append({"sentence": c.text, "audio": dst, "number": c.index,
-                          "source": f"{source} · {srt_parser.fmt_ts(c.start)[:8]}"})
+            clip_start = max(0, c.start - p["pre_ms"])
+            audio_tools.cut(p["audio_path"], clip_start, c.end + p["post_ms"], dst, ".mp3")
+            notes.append({"sentence": c.text, "translation": second[c.id], "focus": p.get("focus", {}).get(str(c.id), ""),
+                          "audio": dst, "number": c.index, "span": (c.start - clip_start, c.end - clip_start),
+                          "words": [(a - clip_start, b - clip_start, w) for a, b, w in wordtimes.in_range(all_words, c.start, c.end)],
+                          "source": srt_parser.fmt_ts(c.start)[:8],
+                          "key": f"{source}|{c.start}"})
         except Exception as e:
             job["errors"].append(f"#{c.index}: {e}")
         job["done"] = seq
@@ -653,8 +975,10 @@ def _collect_from_folder(job, p, tmp: Path) -> list:
                     dst = tmp / f"{seq:05d}_{re.sub(r'[^\w.-]+', '_', audio.stem)[:80]}.mp3"
                     audio_tools.to_mp3(str(audio), dst)
                     audio = dst
-            notes.append({"sentence": sentence, "audio": audio, "number": len(notes) + 1,
-                          "source": f"{folder_name} · {Path(it['name']).stem}"})
+            wf = Path(p["folder"]) / (Path(it["name"]).stem + ".words.json")
+            notes.append({"sentence": sentence, "translation": it.get("translation", ""), "audio": audio, "number": len(notes) + 1,
+                          "words": wordtimes.load_relative(wf) if wf.is_file() else [], "span": None,
+                          "source": "", "key": f"{folder_name}|{Path(it['name']).stem}"})
         except Exception as e:
             job["errors"].append(f"{it['name']}: {e}")
         job["done"] = seq

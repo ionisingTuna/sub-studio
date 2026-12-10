@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -12,13 +13,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import align
 import anki
 import audio_tools
 import dialogs
+import drill
 import exporter
 import naming
 import srt_parser
 import text_tools
+import transcribe
+import vocab
 
 _HERE = Path(__file__).resolve().parent
 # Works with the "static/" sub-folder or with all files placed next to server.py
@@ -39,6 +44,21 @@ def _int(v, default=0, lo=0):
         return max(lo, int(v))
     except (TypeError, ValueError):
         return default
+
+
+def _signed(v, default=0):
+    try:
+        return max(-3600000, min(3600000, int(v)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _second(b):
+    """Second subtitle parameters (optional)."""
+    p = (b.get("srt2_path") or "").strip()
+    if p and not os.path.isfile(p):
+        raise ApiError("Second subtitle file not found.")
+    return {"srt2_path": p, "shift2": _signed(b.get("shift2"))}
 
 
 def _load_cues(path: str):
@@ -63,8 +83,18 @@ def api_load(b):
     audio = b.get("audio_path", "").strip()
     ok = bool(audio) and os.path.isfile(audio)
     STATE["audio"] = audio if ok else None
-    return {"cues": [c.to_dict() for c in cues], "audio_ok": ok,
-            "ffmpeg": audio_tools.find_ffmpeg() is not None}
+    out = {"cues": [c.to_dict() for c in cues], "audio_ok": ok, "ffmpeg": audio_tools.find_ffmpeg() is not None}
+    srt2 = (b.get("srt2_path") or "").strip()
+    if srt2:
+        try:
+            al = align.align_paths(cues, srt2, _signed(b.get("shift2")))
+        except (ValueError, OSError) as e:      # the first subtitle still loads
+            out["second"] = {"error": f"Second subtitle: {e}"}
+            return out
+        for d, t in zip(out["cues"], al["texts"]):
+            d["text2"] = t
+        out["second"] = {"matched": al["matched"], "total": al["total"], "rtl": align.is_rtl(" ".join(al["texts"])[:4000])}
+    return out
 
 
 def api_preview_name(b):
@@ -103,6 +133,7 @@ def api_export(b):
         "audio_format": b.get("audio_format", "same"), "text_format": b.get("text_format", "txt"),
         "template": b.get("template", "{n}"), "pad": _int(b.get("pad"), 3, 1),
         "text_len": _int(b.get("text_len"), 40, 1), "overwrite": b.get("overwrite") == "overwrite",
+        **_second(b),
     }
     return {"job": exporter.start(params)}
 
@@ -163,7 +194,8 @@ def api_anki_export(b):
         "source": b.get("source", "app"), "deck_name": name, "deck_id": deck_id,
         "out_path": str(Path(out_dir) / (file_stem + ".apkg")),
         "order": "random" if b.get("order") == "random" else "order",
-        "text_on_front": bool(b.get("text_on_front")), "tags": b.get("tags", ""),
+        "text_on_front": bool(b.get("text_on_front")), "tags": b.get("tags", ""), "dictation": bool(b.get("dictation")),
+        "focus": {str(k): str(v)[:60] for k, v in (b.get("focus") or {}).items()} if isinstance(b.get("focus"), dict) else {},
         "skip_no_text": b.get("skip_no_text", True),
         "footer": str(b.get("footer") or "")[:5000], "footer_on_front": bool(b.get("footer_on_front")),
         "make_apkg": b.get("make_apkg", True) is not False, "make_html": bool(b.get("make_html")),
@@ -180,7 +212,7 @@ def api_anki_export(b):
         if not audio_tools.find_ffmpeg():
             raise ApiError("ffmpeg not found. Install it and make sure it is in PATH.")
         params.update(srt_path=b["srt_path"], audio_path=b["audio_path"], ids=ids,
-                      pre_ms=_int(b.get("pre_ms")), post_ms=_int(b.get("post_ms")))
+                      pre_ms=_int(b.get("pre_ms")), post_ms=_int(b.get("post_ms")), **_second(b))
     else:
         folder = (b.get("folder") or "").strip()
         if not os.path.isdir(folder):
@@ -193,10 +225,148 @@ def api_anki_export(b):
     return {"job": anki.start(params)}
 
 
+def _check_python(py):
+    if not py:
+        return sys.executable
+    known = {os.path.normcase(os.path.abspath(p)) for p in transcribe.find_pythons()}
+    if os.path.normcase(os.path.abspath(py)) not in known:
+        raise ApiError("Unknown Python interpreter.")
+    return py
+
+
+def api_tr_status(b):
+    return transcribe.status(bool(b.get("fresh")))
+
+
+def api_tr_start(b):
+    source = "link" if b.get("source") == "link" else "file"
+    p = {"source": source, "transcribe": bool(b.get("transcribe", True)), "python": _check_python(b.get("python")),
+         "model": str(b.get("model") or "small"), "language": str(b.get("language") or "").strip().lower(),
+         "device": b.get("device") if b.get("device") in ("cpu", "cuda", "auto") else "cpu",
+         "vad": bool(b.get("vad", True)),
+         "mode": b.get("mode") if b.get("mode") in ("segments", "reference") else "sentences",
+         "srt_dir": str(b.get("srt_dir") or "").strip(), "save_txt": bool(b.get("save_txt")),
+         "txt_options": b.get("txt_options") if isinstance(b.get("txt_options"), dict) else {},
+         "max_dur": max(3, min(30, _int(b.get("max_dur"), 12))), "prompt": str(b.get("prompt") or "")[:500],
+         "video": bool(b.get("video")), "site_subs": bool(b.get("site_subs"))}
+    if p["mode"] == "reference":
+        ref = str(b.get("reference") or "").strip()
+        if not os.path.isfile(ref):
+            raise ApiError("Choose the reference subtitle (its time ranges are used).")
+        p["reference"] = ref
+    if p["model"] not in {m[0] for m in transcribe.MODELS}:
+        raise ApiError("Unknown model.")
+    if source == "link":
+        url = str(b.get("url") or "").strip()
+        if not re.match(r"^https?://", url):
+            raise ApiError("Paste a link that starts with http:// or https://")
+        if not (b.get("out_dir") or "").strip():
+            raise ApiError("Choose a download folder.")
+        p.update(url=url, out_dir=b["out_dir"].strip())
+    else:
+        f = str(b.get("file") or "").strip()
+        if not os.path.isfile(f):
+            raise ApiError("Media file not found.")
+        if not p["transcribe"]:
+            raise ApiError("Nothing to do: enable Whisper transcription.")
+        p["file"] = f
+    if p["transcribe"] and not transcribe.probe_python(p["python"])["whisper"]:
+        raise ApiError("faster-whisper is not installed for the chosen Python. Click Install first.")
+    return {"job": transcribe.start(p)}
+
+
+def api_tr_cancel(b):
+    return {"ok": transcribe.cancel(str(b.get("job", "")))}
+
+
+def api_tr_translate(b):
+    srt = str(b.get("srt_path") or "").strip()
+    _load_cues(srt)
+    src, tgt = str(b.get("src") or ""), str(b.get("tgt") or "")
+    if src not in transcribe.NLLB or tgt not in transcribe.NLLB:
+        raise ApiError("Choose the languages.")
+    if src == tgt:
+        raise ApiError("Source and target language are the same.")
+    py = _check_python(b.get("python"))
+    if not transcribe.probe_python(py)["whisper"]:
+        raise ApiError("Translation uses the packages of faster-whisper. Install faster-whisper in the Transcribe tab first.")
+    return {"job": transcribe.translate({"srt": srt, "src": src, "tgt": tgt, "python": py,
+                                         "device": b.get("device") if b.get("device") in ("cpu", "cuda") else "cpu"})}
+
+
+def api_tr_install(b):
+    return {"job": transcribe.install({"what": b.get("what"), "python": _check_python(b.get("python"))})}
+
+
+def api_peaks(b):
+    if not STATE["audio"]:
+        raise ApiError("Load an audio file first.")
+    s, e = _int(b.get("start")), _int(b.get("end"))
+    if e <= s or e - s > 600000:
+        raise ApiError("Bad range.")
+    try:
+        return {"peaks": audio_tools.peaks(STATE["audio"], s, e, max(50, min(2000, _int(b.get("buckets"), 600))))}
+    except RuntimeError as e:
+        raise ApiError(str(e))
+
+
+def api_save_srt(b):
+    """Write edited subtitles to '<name>.edited.srt' next to the original (never touches the original)."""
+    src = Path((b.get("srt_path") or "").strip())
+    if not src.is_file():
+        raise ApiError("Subtitle file not found.")
+    cues = b.get("cues") or []
+    if not isinstance(cues, list) or not cues:
+        raise ApiError("Nothing to save.")
+    dst = src if src.stem.endswith(".edited") else src.with_name(src.stem + ".edited.srt")
+    out = []
+    for c in sorted(cues, key=lambda c: _int(c.get("start"))):
+        a, z = _int(c.get("start")), _int(c.get("end"))
+        text = str(c.get("text") or "").replace("\r\n", "\n").strip()
+        if text and z > a:
+            out.append(f"{len(out) + 1}\n{srt_parser.fmt_ts(a)} --> {srt_parser.fmt_ts(z)}\n{text}\n")
+    tmp = dst.with_name(dst.name + ".part")
+    tmp.write_text("\n".join(out), encoding="utf-8")
+    os.replace(tmp, dst)
+    return {"path": str(dst), "count": len(out)}
+
+
+def api_drill(b):
+    ids = [int(i) for i in b.get("ids", [])]
+    if not ids:
+        raise ApiError("Select at least one subtitle.")
+    if not (b.get("out_dir") or "").strip():
+        raise ApiError("Choose an output folder.")
+    _load_cues(b.get("srt_path", ""))
+    if not os.path.isfile(b.get("audio_path", "")):
+        raise ApiError("Audio file not found.")
+    if not audio_tools.find_ffmpeg():
+        raise ApiError("ffmpeg not found. Install it and make sure it is in PATH.")
+    try:
+        gap = max(-4.0, min(20.0, float(b.get("gap", 3))))
+    except (TypeError, ValueError):
+        gap = 3.0
+    return {"job": drill.start({
+        "srt_path": b["srt_path"], "audio_path": b["audio_path"], "out_dir": b["out_dir"].strip(), "ids": ids,
+        "pre_ms": _int(b.get("pre_ms")), "post_ms": _int(b.get("post_ms")), "repeats": max(1, min(5, _int(b.get("repeats"), 2))),
+        "gap": gap, "between": 2.0, "slow": bool(b.get("slow")),
+        "order": "random" if b.get("order") == "random" else "order", **_second(b)})}
+
+
+def api_vocab_known(b):
+    add, rem = b.get("add") or [], b.get("remove") or []
+    if not (isinstance(add, list) and isinstance(rem, list)):
+        raise ApiError("add / remove must be lists.")
+    return vocab.known(str(b.get("lang") or ""), add[:20000], rem[:20000])
+
+
 ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name": api_preview_name,
           "/api/export": api_export, "/api/text": api_text, "/api/open_folder": api_open_folder,
           "/api/anki/template": api_anki_template, "/api/anki/scan": api_anki_scan,
-          "/api/anki/export": api_anki_export, "/api/anki/decks": api_anki_decks}
+          "/api/anki/export": api_anki_export, "/api/anki/decks": api_anki_decks,
+          "/api/tr/status": api_tr_status, "/api/tr/start": api_tr_start, "/api/tr/cancel": api_tr_cancel,
+          "/api/tr/install": api_tr_install, "/api/tr/translate": api_tr_translate, "/api/vocab/known": api_vocab_known,
+          "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill}
 
 
 # ---------------------------------------------------------------- HTTP handler

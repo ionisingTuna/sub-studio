@@ -1,15 +1,21 @@
 # AGENTS.md — technical guide for coding agents
 
-Subtitle Studio (repo `sub-audio`) is a local desktop tool with a browser UI. It cuts an audio
-file into clips by SRT subtitles, turns SRT into plain text, and builds **Anki decks (.apkg)** plus a
-stand-alone **HTML flash-card page** from those clips.
+Subtitle Studio (repo `sub-audio`) is a local desktop tool with a browser UI. It downloads media
+from links and transcribes it to SRT (optional), cuts an audio file into clips by SRT subtitles,
+turns SRT into plain text, and builds **Anki decks (.apkg)** plus a stand-alone **HTML flash-card
+page** from those clips. Workflow: Transcribe → Cut Audio → Anki Deck.
 
 ## Hard constraints
 
-- **Python 3.8+ standard library only.** No pip dependencies. Do not add any (no Flask, no genanki).
-  `.apkg` files are written by hand with `sqlite3` + `zipfile`.
-- **ffmpeg** is the only external binary (looked up next to `audio_tools.py`, then on `PATH`).
-  Every feature that does not need audio work must keep working without it.
+- **The app itself is Python 3.8+ standard library only.** Do not add pip dependencies to the app
+  (no Flask, no genanki). `.apkg` files are written by hand with `sqlite3` + `zipfile`.
+- **Optional tools run only as subprocesses** and must never be imported by the app:
+  - **ffmpeg** (next to `audio_tools.py`, then `PATH`) — cutting/converting audio.
+  - **yt-dlp** — downloads from links. The newest of `python -m yt_dlp` and `yt-dlp` on `PATH` is used.
+  - **faster-whisper** — imported only inside `whisper_worker.py`, which runs under a Python the
+    user picks (may differ from the app's Python). Free, MIT, runs offline after the model download.
+  Every feature that does not need a tool must keep working without it, and the UI must say how to
+  get a missing tool (the Transcribe tab has Install buttons that run `pip install`).
 - **No build step** for the frontend: plain HTML/CSS/vanilla JS in `static/`, no framework, no bundler.
 - The server binds to `127.0.0.1` only. Every API call needs the per-run token (see Security).
 - UI text is English; user content may be any language (RTL included) — always use `dir="auto"` /
@@ -35,20 +41,31 @@ Without opening a browser (for previews/tests):
 | `text_tools.py` | `clean_lines` (strip HTML/ASS tags, brackets, music, dashes) and `srt_to_text` layouts. |
 | `naming.py` | Output file-name templates (`{n} {seq} {text} {start} {end} {date} {time} {audio} {srt}`), `unique_stem`. |
 | `audio_tools.py` | ffmpeg wrapper: `cut(src, start_ms, end_ms, dst, ext)`, `to_mp3(src, dst)`. |
+| `align.py` | Second subtitle (translation) aligned to the primary one by time: each secondary cue goes to the primary cue it overlaps most, else the nearest within 1 s, else it is dropped; `shift_ms` first. `is_rtl()` detects Persian/Arabic/Hebrew. |
+| `words.py` | Word timings for karaoke: Whisper's `<srt stem>.words.json` sidecar (also found for `<stem>.edited.srt`), `timed_tokens()` maps them onto the (edited) text with difflib, interpolates gaps, estimates by length when there are none. |
+| `vocab.py` | Known-word lists per language in `known_words.json` (git-ignored runtime data). |
+| `drill.py` | Listening-drill job: one MP3 (sentence, pause, repeat, optional 0.8x first) + `.lrc`. PCM is joined with stdlib `wave`, encoded once. |
+| `translate_worker.py` | Standalone like `whisper_worker.py`. NLLB-200 600M (CTranslate2 int8, `JustFrederik/nllb-200-distilled-600M-ct2-int8`, CC-BY-NC) via `ctranslate2` + `tokenizers` + `huggingface_hub` (all come with faster-whisper). Translates an SRT cue by cue, keeps timings. |
 | `exporter.py` | Background clip-export job. Owns the shared `JOBS` dict used by every job type. |
 | `anki.py` | Anki note type/card design, `.apkg` writer, HTML deck writer, folder scanner, saved-deck list, Anki job. |
-| `dialogs.py` | Native file/folder pickers via tkinter in a **subprocess** (never blocks the server). |
-| `static/index.html` | Three tabs: Cut Audio, SRT → Text, Anki Deck. `__TOKEN__` is replaced at serve time. |
-| `static/app.js` | All UI logic. Elements with `data-persist` are saved to `localStorage` (`ss:<id>`). |
+| `dialogs.py` | Native file/folder pickers via tkinter in a **subprocess** (never blocks the server). Pipes are UTF-8 (`PYTHONIOENCODING`) so non-Latin paths work. |
+| `transcribe.py` | Transcribe jobs: yt-dlp download → `whisper_worker.py`; Python/tool detection, cached-model detection, cancel, pip install job. Running `Popen`s live in `PROCS` (not in `JOBS`). |
+| `whisper_worker.py` | Standalone (no repo imports, 3.8-compatible). Runs faster-whisper, prints `@@{json}` progress lines, writes the SRT. `sentences_from_words()` regroups word timestamps into sentences; `mode=reference` puts each word into the reference SRT range that holds its middle (`words_into_ranges()`), keeping the reference timings. |
+| `static/index.html` | Five tabs: Transcribe, Cut Audio, Words, SRT → Text, Anki Deck. `__TOKEN__` is replaced at serve time. |
+| `static/app.js` | UI logic for Cut / Text / Anki. Elements with `data-persist` are saved to `localStorage` (`ss:<id>`). |
+| `static/vocab.js` | Words tab: frequency list, known words, i+1 sentences, word cards (`vocab.focus` = {cue id: word} sent as `focus` to the Anki export). |
+| `static/editor.js` | Subtitle editor in Cut Audio: waveform (`/api/peaks`), drag edges, nudge, split / merge / delete. Edits live in `state.cues` with `state.dirty`; `ensureSaved()` writes `<name>.edited.srt` (never the original) before export / Anki / drill. |
+| `static/transcribe.js` | Transcribe tab UI (loaded after `app.js`, uses its helpers). Remembers the active tab, recent transcriptions and a running job id. |
 | `static/style.css` | CSS variables; dark theme via `prefers-color-scheme`. |
-| `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. |
+| `GUIDE.fa.md` | Simple user guide in Persian — update it when user-facing features change. |
+| `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. `known_words.json` likewise. |
 
 ## API (all `POST`, JSON body, header `X-Token: <token>`)
 
 | Route | Purpose |
 |---|---|
 | `/api/browse` | `{kind: audio\|srt\|folder, initial}` → `{path}` native picker. |
-| `/api/load` | `{srt_path, audio_path}` → `{cues, audio_ok, ffmpeg}`; remembers the audio for `/audio`. |
+| `/api/load` | `{srt_path, audio_path, srt2_path?, shift2?}` → `{cues (+text2), audio_ok, ffmpeg, second?: {matched, total, rtl} \| {error}}`; remembers the audio for `/audio`. |
 | `/api/preview_name` | File-name template preview. |
 | `/api/export` | Start clip export job → `{job}`. |
 | `/api/text` | `{srt_path, options}` → `{text, count}`. |
@@ -57,6 +74,23 @@ Without opening a browser (for previews/tests):
 | `/api/anki/scan` | `{folder}` → `{items:[{name, sentence, text_file}]}`; remembers the folder for `/clip`. |
 | `/api/anki/decks` | `{forget?: id}` → `{decks}` saved deck list. |
 | `/api/anki/export` | Start Anki job → `{job}` (see parameters below). |
+| `/api/tr/status` | `{fresh?}` → Pythons (with faster-whisper version), yt-dlp version, ffmpeg, models, cached models. |
+| `/api/tr/start` | `{source: link\|file, url, out_dir, file, video, site_subs, transcribe, python, model, language, device: cpu\|cuda\|auto, vad, mode: sentences\|segments\|reference, reference (SRT path), max_dur, prompt, srt_dir, save_txt, txt_options (text_tools options)}` → `{job}`. `python` must be one of the detected interpreters. |
+| `/api/tr/translate` | `{srt_path, src, tgt (short codes in transcribe.NLLB), python, device}` → `{job}`; writes `<stem>.<tgt>.srt`. |
+| `/api/vocab/known` | `{lang, add?, remove?}` → `{words, langs}`. |
+| `/api/peaks` | `{start, end, buckets}` (ms, loaded audio) → `{peaks: [0..1]}`. |
+| `/api/save_srt` | `{srt_path, cues:[{start,end,text}]}` → `{path, count}`; writes `<name>.edited.srt`. |
+| `/api/drill` | Cut params + `repeats` (1–5), `gap` (s; negative = × clip length), `slow`, `order` → `{job}` (`output`, `lrc`, `duration`). |
+| `/api/tr/cancel` | `{job}` kills the running subprocess. |
+| `/api/tr/install` | `{what: whisper\|ytdlp, python}` → `{job}` running `pip install --upgrade`. |
+
+Transcribe job fields (via `/api/job`): `stage`, `done/total` (0–1000), `lines` (last 60 live cues),
+`log` (last 40 lines), `language`, `duration`, `pos`, `elapsed`, `media`, `srt`, `site_subs`.
+The SRT is written next to the media (unique name, never overwrites). A CUDA failure retries on CPU.
+The worker decodes audio with ffmpeg (path passed as `ffmpeg`) into a 16 kHz float array; without
+ffmpeg it falls back to faster-whisper's PyAV decoder with `patch_pyav()` (faster-whisper ≤ 1.2.1
+passes `metadata_errors=` that PyAV ≥ 15 rejects). Models are cached by Hugging Face in
+`~/.cache/huggingface/hub` (`HF_HOME` / `HF_HUB_CACHE` respected).
 
 `GET /api/job?id=…` (token header) → `{done, total, errors[], files[], finished, output, html}`.
 `GET /audio?t=TOKEN` streams the loaded audio; `GET /clip?t=TOKEN&f=<file name>` streams a file from the
@@ -65,24 +99,40 @@ last scanned folder (name only, no paths; extension must be in `anki.MEDIA_EXTS`
 ### `/api/anki/export` parameters
 
 `source` (`app`|`folder`), `deck_name` (`::` = sub-deck), `deck_id` (int, 1 < id < 2^53),
-`out_dir`, `file_name?`, `order` (`order`|`random`), `tags`, `text_on_front`, `footer`,
-`footer_on_front`, `make_apkg`, `make_html`.
+`out_dir`, `file_name?`, `order` (`order`|`random`), `tags` (comma separated), `text_on_front`, `footer`,
+`footer_on_front`, `make_apkg`, `make_html`, `dictation`, `focus?` ({cue id: word}, app source).
 - `source=app`: `srt_path`, `audio_path`, `ids` (cue ids), `pre_ms`, `post_ms`. Clips are cut to MP3.
 - `source=folder`: `folder`, `files?` (list of media file names to include), `skip_no_text`.
+
+## Second subtitle
+
+`srt2_path` + `shift2` (ms, may be negative) are accepted by `/api/load`, `/api/export` and `/api/anki/export` (app source).
+Cut export writes `<stem>.trans.txt|srt` next to each clip; the folder scanner reads `<stem>.trans.<ext>` as the translation
+(`.trans` is excluded from the yt-dlp `stem.<lang>.<ext>` match). The translation goes into the `Translation` field.
+RTL text is wrapped in `<div class="sa-rtl" dir="rtl">` (`anki._rich`, JS twin `richHtml`). When a deck has RTL text,
+Vazirmatn (`find_fonts()` looks in the system/user font folders, never committed) is shipped as `_vazirmatn.ttf` /
+`_vazirmatn-bold.ttf` media and base64 in the HTML deck; `@font-face "SA Persian"` uses a unicode-range for Arabic script only.
 
 ## Anki package details (`anki.py`)
 
 - Legacy `collection.anki2`, schema **ver 11** — importable by all Anki clients. Zip members:
   `collection.anki2`, media files named `0`, `1`, … and a `media` JSON map `{ "0": "real_name.mp3" }`.
-- **Note type** `Sub-Audio Sentence`, fixed `MODEL_ID = 1733200000732`. Fields (order matters):
-  `Sentence, Audio, Translation, Number, Source, TextOnFront, Footer, FooterOnFront`.
+- **Note type** `Sub-Audio Sentence 2`, fixed `MODEL_ID = 1733200000734` (v1.x used …733). Fields (order matters):
+  `Sentence, Audio, Translation, Number, Source, TextOnFront, Footer, FooterOnFront, Labels, Dictation, Focus`.
+  `Dictation` = `"1"` switches on `{{type:Sentence}}` (front input, diff on the back; JS preview twin `wordDiff()`).
+  `Focus` = the word from the Words tab; it is also `<mark class="sa-focus">`-highlighted inside `Sentence`.
+  `Source` = start time (app source) or empty (folder) — never the file name. `Labels` = pre-rendered
+  `<span class="sa-tag">` chips from the deck's tags.
+- Tags: `parse_tags()` splits on `,` `،` `;` or new line (JS twin `parseTags()`); spaces inside a tag
+  become `_` only in Anki's own tag column. Card back shows: deck · #number · time, tag chips, footer.
   **If you change fields or their order, bump `MODEL_ID`** — otherwise imports into collections that
   already have the old note type break.
 - Templates `FRONT` / `BACK` use Anki mustache (`{{#Field}}…{{/Field}}`, `{{^Field}}`, `{{FrontSide}}`).
   `TextOnFront` / `FooterOnFront` are `"1"` or empty and act as switches.
 - Theme: CSS variables on `.card`, dark values under `.nightMode` / `.night_mode` (Anki desktop,
   AnkiDroid, AnkiMobile). Back side merges with the front panel via `:has()`.
-- `deck_id` is the Anki deck id. Note `guid` = hash(deck_id, source, number, sentence text), so
+- `deck_id` is the Anki deck id. Note `guid` = hash(deck_id, key, sentence text) where `key` is
+  `audio_stem|start_ms` (app) or `folder|file_stem` (folder), so
   re-importing the same deck **updates** notes instead of duplicating them.
 - Order: "random" shuffles the notes before writing; card `due` = position, so Anki keeps the order.
 - Media names: `sa<deck_id>_<stem>.mp3`, ASCII only. Non-MP3 media (incl. video) is converted to MP3
@@ -97,7 +147,9 @@ last scanned folder (name only, no paths; extension must be in `anki.MEDIA_EXTS`
 
 `build_html()` writes one self-contained file (`HTML_PAGE` template in `anki.py`) with all audio
 embedded as base64 data URIs. Features: Study / All cards views, shuffle, hide text, theme
-auto/light/dark, speed 0.75/1/1.25×, keyboard (Space, ←/→, P/R, S), position saved in `localStorage`.
+auto/light/dark, speed 0.75/1/1.25×, keyboard (Space, ←/→, P/R, S, L, V, M, C), position saved in `localStorage`.
+Also: dictation input with word diff, loop, record yourself (`MediaRecorder`) + compare, karaoke (`kh` = sentence
+as `<span class="w">`, `kt` = [start, end] ms per word or null → estimated from the audio length).
 Data goes in via `__DATA__` (JSON with `</` escaped). No external requests.
 
 ## Folder scanning
