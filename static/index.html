@@ -216,6 +216,23 @@
       </div>
 
       <div class="card">
+        <h2>Norsk Trainer</h2>
+        <p class="note">The selected sentences as a file for <b>Norsk Trainer</b>&rsquo;s Import page. With the audio, it keeps
+          the real clips and plays them instead of its computer voice. The second subtitle becomes the translation.</p>
+        <label>Tags <small>(comma separated, e.g. <code>peppa, episode-1</code>)</small></label>
+        <input id="ntTags" data-persist placeholder="peppa, episode-1" dir="auto">
+        <div class="grid2">
+          <div><label>Level</label><select id="ntLevel" data-persist><option value="">Choose in Norsk Trainer</option>
+            <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+            <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></div>
+          <div><label>File name <small>(optional)</small></label><input id="ntName" placeholder="Name of the video"></div>
+        </div>
+        <label class="check mt"><input type="checkbox" id="ntAudio" data-persist checked> Include the audio clips (.zip)</label>
+        <div class="doneacts"><button class="btn" id="ntMake">Make Norsk Trainer file</button><button class="btn sm hidden" id="ntOpen">Show file</button></div>
+        <div class="hint2" id="ntStatus"></div>
+      </div>
+
+      <div class="card">
         <h2>Listening drill</h2>
         <p class="note">One MP3 of the selected subtitles for walks or the car: sentence &rarr; pause &rarr; repeat.
           A <code>.lrc</code> file next to it shows the text (and translation) in music players.</p>

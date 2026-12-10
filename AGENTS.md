@@ -45,6 +45,7 @@ Without opening a browser (for previews/tests):
 | `words.py` | Word timings for karaoke: Whisper's `<srt stem>.words.json` sidecar (also found for `<stem>.edited.srt`), `timed_tokens()` maps them onto the (edited) text with difflib, interpolates gaps, estimates by length when there are none. |
 | `vocab.py` | Known-word lists per language in `known_words.json` (git-ignored runtime data). |
 | `drill.py` | Listening-drill job: one MP3 (sentence, pause, repeat, optional 0.8x first) + `.lrc`. PCM is joined with stdlib `wave`, encoded once. |
+| `nt_export.py` | Export for Norsk Trainer (`norsk-trainer` repo): `<name>.norsk.zip` = `sentences.csv` (`Norwegian, English, Tags, Level, Audio`, UTF-8 BOM) + `audio/NNN.mp3`, or `<name>.norsk.csv` without audio. Translation (second subtitle) → `English`. Duplicate texts are dropped. Norsk Trainer's `importer.read_package` reads it — keep the column names in step. |
 | `dictionary.py` | Read-only Lexin look-ups (ported from norsk-trainer — keep in step). SQLite files of Anki Card Generator (`../Meaning-Ankidroid/Cache`, or `settings.json` `dict_folder`), opened `?mode=ro` + `query_only` per request; never written. `lookup(word)` → lemmas (gloss_en/fa, items, inflection tables, sound), compound split, name guess. Raises its own `dictionary.ApiError(code, msg)`. |
 | `settings.py` | Server-side settings in `settings.json` (git-ignored runtime data). Only `dict_folder` so far. |
 | `translate_worker.py` | Standalone like `whisper_worker.py`. NLLB-200 600M (CTranslate2 int8, `JustFrederik/nllb-200-distilled-600M-ct2-int8`, CC-BY-NC) via `ctranslate2` + `tokenizers` + `huggingface_hub` (all come with faster-whisper). Translates an SRT cue by cue, keeps timings. |
@@ -85,6 +86,7 @@ Without opening a browser (for previews/tests):
 | `/api/peaks` | `{start, end, buckets}` (ms, loaded audio) → `{peaks: [0..1]}`. |
 | `/api/save_srt` | `{srt_path, cues:[{start,end,text}]}` → `{path, count}`; writes `<name>.edited.srt`. |
 | `/api/drill` | Cut params + `repeats` (1–5), `gap` (s; negative = × clip length), `slow`, `order` → `{job}` (`output`, `lrc`, `duration`). |
+| `/api/nt/export` | Cut params + `audio` (bool), `tags` (comma separated), `level` (`""` or 1–10), `file_name?` → `{job}` (`output`, `count`, `audio`). |
 | `/api/dict/status` | → `{folder, configured, guess, exists, files:[{name, words, persian}], ok}`. |
 | `/api/dict/folder` | `{folder}` (empty = automatic) → status; 400 if no Norwegian dictionary there. |
 | `/api/dict/word` | `{w}` → `{word, key, lemmas[], compound, name}`. 409 when no dictionary is connected. |

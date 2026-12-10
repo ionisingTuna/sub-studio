@@ -21,6 +21,7 @@ import dictionary
 import drill
 import exporter
 import naming
+import nt_export
 import srt_parser
 import text_tools
 import transcribe
@@ -354,6 +355,28 @@ def api_drill(b):
         "order": "random" if b.get("order") == "random" else "order", **_second(b)})}
 
 
+def api_nt_export(b):
+    ids = [int(i) for i in b.get("ids", [])]
+    if not ids:
+        raise ApiError("Select at least one subtitle.")
+    if not (b.get("out_dir") or "").strip():
+        raise ApiError("Choose an output folder.")
+    _load_cues(b.get("srt_path", ""))
+    audio = bool(b.get("audio"))
+    if audio and not os.path.isfile(b.get("audio_path", "")):
+        raise ApiError("Audio file not found (or untick \"Include the audio\").")
+    if audio and not audio_tools.find_ffmpeg():
+        raise ApiError("ffmpeg not found. Install it, or untick \"Include the audio\".")
+    level = str(b.get("level") or "").strip()
+    if level and not (level.isdigit() and 1 <= int(level) <= 10):
+        raise ApiError("Level must be 1 to 10.")
+    tags = ",".join(t.strip().replace(",", " ") for t in anki.parse_tags(str(b.get("tags") or "")) if t.strip())
+    return {"job": nt_export.start({
+        "srt_path": b["srt_path"], "audio_path": b.get("audio_path", ""), "out_dir": b["out_dir"].strip(), "ids": ids,
+        "pre_ms": _int(b.get("pre_ms")), "post_ms": _int(b.get("post_ms")), "audio": audio, "tags": tags, "level": level,
+        "file_name": str(b.get("file_name") or "").strip(), **_second(b)})}
+
+
 def api_vocab_known(b):
     add, rem = b.get("add") or [], b.get("remove") or []
     if not (isinstance(add, list) and isinstance(rem, list)):
@@ -380,7 +403,7 @@ ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name":
           "/api/tr/status": api_tr_status, "/api/tr/start": api_tr_start, "/api/tr/cancel": api_tr_cancel,
           "/api/tr/install": api_tr_install, "/api/tr/translate": api_tr_translate, "/api/vocab/known": api_vocab_known,
           "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill,
-          "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word}
+          "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word, "/api/nt/export": api_nt_export}
 
 
 # ---------------------------------------------------------------- HTTP handler

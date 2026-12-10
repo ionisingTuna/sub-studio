@@ -34,6 +34,10 @@ A small local app (Python, standard library only) with a browser UI:
   phones show the text.
 - **Offline translation** (optional) — NLLB-200 makes a second subtitle in Persian (or 25 other
   languages) with no internet after the first model download (~620 MB, non-commercial licence).
+- **Norsk Trainer export** — the selected sentences, their translation, your tags and level, and
+  (optionally) the real audio clips as a `.norsk.zip` for the Import page of
+  [Norsk Trainer](https://github.com/mjbahonar/norsk-trainer), which then plays the real audio
+  instead of its computer voice.
 - **Dictionary** (optional, Norwegian) — click any word to see it in the Lexin dictionary saved by
   Anki Card Generator: meanings in English and optionally Persian, examples, word forms with
   recordings, compound words split into parts. Switch it on in **Settings** (the gear at the top).

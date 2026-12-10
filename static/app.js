@@ -667,3 +667,34 @@ $('#trlGo').onclick = async () => {
   } catch (e) { toast(e.message); }
 };
 $('#trlCancel').onclick = () => { if (trlJob) api('/api/tr/cancel', { job: trlJob }).catch(() => {}); };
+
+// ---------------------------------------------------------------- export for Norsk Trainer
+$('#ntMake').onclick = async () => {
+  if (!state.cues.length) return toast('Load a subtitle file first.');
+  if (!state.selected.size) return toast('Select at least one subtitle.');
+  if (!$('#outDir').value.trim()) return toast('Choose an output folder (Files).');
+  if (!(await ensureSaved())) return;
+  const btn = $('#ntMake'); btn.disabled = true; $('#ntOpen').classList.add('hidden');
+  try {
+    const { job } = await api('/api/nt/export', {
+      ids: state.cues.filter(c => state.selected.has(c.id)).map(c => c.id),
+      srt_path: $('#srtPath').value, audio_path: $('#audioPath').value, out_dir: $('#outDir').value,
+      srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0),
+      pre_ms: num('preMs'), post_ms: num('postMs'), audio: $('#ntAudio').checked,
+      tags: $('#ntTags').value, level: $('#ntLevel').value, file_name: $('#ntName').value,
+    });
+    const poll = async () => {
+      const j = await (await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } })).json();
+      $('#ntStatus').className = 'hint2';
+      if (!j.finished) { $('#ntStatus').textContent = `Preparing ${j.done} / ${j.total}…`; return setTimeout(poll, 400); }
+      btn.disabled = false;
+      if (j.output) {
+        $('#ntStatus').textContent = `Done: ${j.output.split(/[\\/]/).pop()} · ${j.count} sentences` + ($('#ntAudio').checked ? `, ${j.audio} clips` : '')
+          + (j.errors.length ? ` · ${j.errors.length} problems` : '') + '. In Norsk Trainer: Import → choose this file.';
+        $('#ntStatus').className = 'hint2 ok';
+        const o = $('#ntOpen'); o.classList.remove('hidden'); o.onclick = () => api('/api/open_folder', { path: j.output.replace(/[\\/][^\\/]*$/, '') }).catch(e => toast(e.message));
+      } else { $('#ntStatus').textContent = j.errors.join(' · '); $('#ntStatus').className = 'hint2 warn'; }
+    };
+    poll();
+  } catch (e) { toast(e.message); btn.disabled = false; }
+};
