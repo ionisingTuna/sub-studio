@@ -18,6 +18,7 @@
     <button class="tab" data-tab="text">SRT &rarr; Text</button>
     <button class="tab" data-tab="anki">Anki Deck</button>
   </nav>
+  <button class="gear" id="openSettings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </header>
 
 <main>
@@ -243,6 +244,7 @@
         <span id="dirty" class="dirty hidden" title="Edits are kept in memory until you save">&#9679; Unsaved edits</span>
         <button class="btn sm hidden" id="saveSrt" title="Save as &lt;name&gt;.edited.srt (the original is not touched)">Save SRT</button>
         <button class="btn sm hidden" id="revertSrt" title="Drop the edits">Revert</button>
+        <button class="btn sm" id="fvOpen" title="Show one subtitle large and go through them one by one (or double-click a subtitle)">&#9974; One by one</button>
         <button class="btn" id="toAnki" title="Make an Anki deck from the selected subtitles">Anki deck&hellip;</button>
         <button class="btn primary" id="exportBtn">Export selected</button>
       </div>
@@ -267,6 +269,19 @@
           <button class="btn sm" id="edSplit" title="Split at the text cursor; the time is split at the playhead marker">Split at cursor</button>
           <button class="btn sm" id="edMerge" title="Join with the next subtitle">Merge with next</button>
           <button class="btn sm danger" id="edDelete">Delete</button>
+        </div>
+      </div>
+      <div id="focusView" class="focusview hidden">
+        <div class="fv-head"><span class="fv-num" id="fvNum"></span><span class="fv-time" id="fvTime"></span><span class="spacer"></span>
+          <span class="fv-pos" id="fvPos"></span><button class="btn sm" id="fvClose" title="Close (Esc)">&#10005;</button></div>
+        <div class="fv-text" id="fvText" dir="auto"></div>
+        <div class="fv-text2" id="fvText2" dir="auto"></div>
+        <div class="fv-bar">
+          <button class="btn" id="fvPrev" title="Previous subtitle (&larr;)">&larr; Previous</button>
+          <label class="check fv-sel" title="Select / deselect (Enter)"><input type="checkbox" id="fvSel"> Selected</label>
+          <button class="btn primary fv-play" id="fvPlay" title="Play (Space)">&#9654; Play</button>
+          <label class="check" title="Play each subtitle when you move to it"><input type="checkbox" id="fvAuto" data-persist> Auto-play</label>
+          <button class="btn" id="fvNext" title="Next subtitle (&rarr;)">Next &rarr;</button>
         </div>
       </div>
       <div id="list" class="list"><div class="empty">Choose an SRT file to see its subtitles here.<br><small>Tip: Shift+click selects a range.</small></div></div>
@@ -438,10 +453,33 @@
   </div>
 </section>
 </main>
+<!-- ======================= Settings ======================= -->
+<div class="overlay" id="settingsBox" hidden>
+  <div class="modal">
+    <div class="mh"><h3>Settings</h3><button class="x" data-close aria-label="Close">&times;</button></div>
+    <div class="mb">
+      <h4>Dictionary <small>(Norwegian &mdash; Lexin, offline)</small></h4>
+      <label class="check"><input type="checkbox" id="dictOn" data-persist> Click a word to look it up</label>
+      <label class="check mt"><input type="checkbox" id="dictFa" data-persist> Show Persian meanings (فارسی)</label>
+      <label>Dictionary folder <small>(the <b>Cache</b> folder of Anki Card Generator; empty = found automatically)</small></label>
+      <div class="field"><input id="dictFolder" placeholder="Found automatically&hellip;" spellcheck="false"><button class="btn" data-browse="folder" data-target="dictFolder">Browse</button></div>
+      <div id="dictStatus" class="hint"></div>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="dictBox" hidden>
+  <div class="modal wide">
+    <div class="mh"><h3 id="dictTitle" dir="auto">Dictionary</h3><button class="chip fa-t" id="dictFaChip" title="Show Persian meanings">فا</button><button class="x" data-close aria-label="Close">&times;</button></div>
+    <div class="mb" id="wcard"></div>
+  </div>
+</div>
+
 <div id="toasts"></div>
 <script src="/static/app.js"></script>
 <script src="/static/transcribe.js"></script>
 <script src="/static/vocab.js"></script>
 <script src="/static/editor.js"></script>
+<script src="/static/dict.js"></script>
+<script src="/static/focus.js"></script>
 </body>
 </html>

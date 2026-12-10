@@ -101,7 +101,7 @@ function renderList() {
     row.innerHTML = '<div class="pick" title="Select / deselect (Shift+click for a range)"><input type="checkbox" checked><span class="num"></span></div><div class="body"><div class="time"></div><div class="txt" dir="auto"></div><div class="txt2" dir="auto"></div></div><div class="acts"><button class="mini edit" title="Edit text and timing">Edit</button><button class="mini copy" title="Copy this text">Copy</button><button class="play" title="Play this part">&#9654;</button></div>';
     $('.num', row).textContent = '#' + c.index;
     $('.time', row).textContent = `${fmt(c.start)} \u2192 ${fmt(c.end)}  \u00b7  ${((c.end - c.start) / 1000).toFixed(1)}s`;
-    $('.txt', row).textContent = clean;
+    $('.txt', row).innerHTML = typeof dictHtml === 'function' ? dictHtml(clean) : esc(clean);
     const clean2 = c.text2 ? cleanText(c.text2) : '';
     $('.txt2', row).textContent = clean2;
     if (!clean2) $('.txt2', row).remove();
@@ -115,6 +115,7 @@ function renderList() {
   }
   list.appendChild(frag);
   applyFilter(); updateCount();
+  if (typeof fvRefresh === 'function') fvRefresh();
 }
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); }
@@ -125,6 +126,7 @@ function visibleIds() { return state.cues.filter(c => !state.rows[c.id].hidden).
 function setSel(id, on) {
   on ? state.selected.add(id) : state.selected.delete(id);
   const r = state.rows[id]; r.classList.toggle('on', on); $('input', r).checked = on;
+  if (typeof fvSync === 'function') fvSync();
 }
 function toggle(id, range) {
   const will = !state.selected.has(id);
@@ -138,7 +140,7 @@ function applyFilter() {
   const q = $('#search').value.trim().toLowerCase();
   for (const c of state.cues) state.rows[c.id].hidden = q && !state.rows[c.id]._text.includes(q);
 }
-$('#search').addEventListener('input', applyFilter);
+$('#search').addEventListener('input', () => { applyFilter(); if (typeof fvRefresh === 'function') fvRefresh(); });
 $('#selAll').onclick = () => { visibleIds().forEach(id => setSel(id, true)); updateCount(); updatePreview(); };
 $('#selNone').onclick = () => { visibleIds().forEach(id => setSel(id, false)); updateCount(); updatePreview(); };
 $('#selInv').onclick = () => { visibleIds().forEach(id => setSel(id, !state.selected.has(id))); updateCount(); updatePreview(); };
@@ -147,6 +149,7 @@ $('#selInv').onclick = () => { visibleIds().forEach(id => setSel(id, !state.sele
 const player = $('#player');
 function markPlaying() {
   for (const id in state.rows) $('.play', state.rows[id]).innerHTML = (state.playing == id && !player.paused) ? '&#10073;&#10073;' : '&#9654;';
+  if (typeof fvSync === 'function') fvSync();
 }
 function play(c) {
   if (!state.audioOk) return toast('Choose an audio file first.', 'warn');

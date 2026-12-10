@@ -70,13 +70,13 @@ function vRender() {
       const r = document.createElement('div');
       r.className = 'vrow' + (vocab.known.has(w) ? ' known' : '') + (vocab.chosen.has(w) ? ' focus' : '');
       r.innerHTML = '<span class="vw" dir="auto"></span><span class="vn"></span><button class="btn sm k"></button><button class="btn sm f"></button><div class="vex" dir="auto"></div>';
-      $('.vw', r).textContent = w; $('.vn', r).textContent = '×' + n;
+      $('.vw', r).textContent = w; if (dictOn()) $('.vw', r).classList.add('dw'); $('.vn', r).textContent = '×' + n;
       const k = $('.k', r); k.textContent = vocab.known.has(w) ? 'Known ✓' : 'I know it'; k.onclick = () => vToggleKnown(w);
       const f = $('.f', r); f.textContent = vocab.chosen.has(w) ? 'Card ✓' : '+ Card'; f.classList.toggle('on', vocab.chosen.has(w));
       f.title = 'Make a card for this word (its best sentence, word highlighted)';
       f.onclick = () => { vocab.chosen.has(w) ? vocab.chosen.delete(w) : vocab.chosen.add(w); vRender(); };
       const ex = state.cues.find(c => (vocab.tokens[c.id] || []).includes(w));
-      if (ex) $('.vex', r).innerHTML = vMarked(ex.text, w);
+      if (ex) $('.vex', r).innerHTML = dictWrapHtml(vMarked(ex.text, w));
       frag.appendChild(r);
     });
     $('#vCount').textContent = `${words.length} words · ${vocab.chosen.size} chosen for cards`;
@@ -87,7 +87,7 @@ function vRender() {
       const r = document.createElement('div'), on = !vocab.iplusOff.has(c.id);
       r.className = 'vsent' + (on ? ' on' : '');
       r.innerHTML = '<input type="checkbox" tabindex="-1"><span class="vt" dir="auto"></span><span class="vn"></span>';
-      $('input', r).checked = on; $('.vt', r).innerHTML = vMarked(c.text, u[0]); $('.vn', r).textContent = '#' + c.index;
+      $('input', r).checked = on; $('.vt', r).innerHTML = dictWrapHtml(vMarked(c.text, u[0])); $('.vn', r).textContent = '#' + c.index;
       r.onclick = () => { on ? vocab.iplusOff.add(c.id) : vocab.iplusOff.delete(c.id); vRender(); };
       frag.appendChild(r);
     });

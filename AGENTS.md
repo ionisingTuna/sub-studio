@@ -45,20 +45,24 @@ Without opening a browser (for previews/tests):
 | `words.py` | Word timings for karaoke: Whisper's `<srt stem>.words.json` sidecar (also found for `<stem>.edited.srt`), `timed_tokens()` maps them onto the (edited) text with difflib, interpolates gaps, estimates by length when there are none. |
 | `vocab.py` | Known-word lists per language in `known_words.json` (git-ignored runtime data). |
 | `drill.py` | Listening-drill job: one MP3 (sentence, pause, repeat, optional 0.8x first) + `.lrc`. PCM is joined with stdlib `wave`, encoded once. |
+| `dictionary.py` | Read-only Lexin look-ups (ported from norsk-trainer — keep in step). SQLite files of Anki Card Generator (`../Meaning-Ankidroid/Cache`, or `settings.json` `dict_folder`), opened `?mode=ro` + `query_only` per request; never written. `lookup(word)` → lemmas (gloss_en/fa, items, inflection tables, sound), compound split, name guess. Raises its own `dictionary.ApiError(code, msg)`. |
+| `settings.py` | Server-side settings in `settings.json` (git-ignored runtime data). Only `dict_folder` so far. |
 | `translate_worker.py` | Standalone like `whisper_worker.py`. NLLB-200 600M (CTranslate2 int8, `JustFrederik/nllb-200-distilled-600M-ct2-int8`, CC-BY-NC) via `ctranslate2` + `tokenizers` + `huggingface_hub` (all come with faster-whisper). Translates an SRT cue by cue, keeps timings. |
 | `exporter.py` | Background clip-export job. Owns the shared `JOBS` dict used by every job type. |
 | `anki.py` | Anki note type/card design, `.apkg` writer, HTML deck writer, folder scanner, saved-deck list, Anki job. |
 | `dialogs.py` | Native file/folder pickers via tkinter in a **subprocess** (never blocks the server). Pipes are UTF-8 (`PYTHONIOENCODING`) so non-Latin paths work. |
 | `transcribe.py` | Transcribe jobs: yt-dlp download → `whisper_worker.py`; Python/tool detection, cached-model detection, cancel, pip install job. Running `Popen`s live in `PROCS` (not in `JOBS`). |
 | `whisper_worker.py` | Standalone (no repo imports, 3.8-compatible). Runs faster-whisper, prints `@@{json}` progress lines, writes the SRT. `sentences_from_words()` regroups word timestamps into sentences; `mode=reference` puts each word into the reference SRT range that holds its middle (`words_into_ranges()`), keeping the reference timings. |
-| `static/index.html` | Five tabs: Transcribe, Cut Audio, Words, SRT → Text, Anki Deck. `__TOKEN__` is replaced at serve time. |
+| `static/index.html` | Five tabs: Transcribe, Cut Audio, Words, SRT → Text, Anki Deck, plus the Settings and dictionary modals. `__TOKEN__` is replaced at serve time. |
 | `static/app.js` | UI logic for Cut / Text / Anki. Elements with `data-persist` are saved to `localStorage` (`ss:<id>`). |
 | `static/vocab.js` | Words tab: frequency list, known words, i+1 sentences, word cards (`vocab.focus` = {cue id: word} sent as `focus` to the Anki export). |
 | `static/editor.js` | Subtitle editor in Cut Audio: waveform (`/api/peaks`), drag edges, nudge, split / merge / delete. Edits live in `state.cues` with `state.dirty`; `ensureSaved()` writes `<name>.edited.srt` (never the original) before export / Anki / drill. |
 | `static/transcribe.js` | Transcribe tab UI (loaded after `app.js`, uses its helpers). Remembers the active tab, recent transcriptions and a running job id. |
+| `static/dict.js` | Settings modal (gear) and the word popup (loaded last). `#dictOn` / `#dictFa` are `data-persist` switches. `dictHtml(text)` / `dictWrapHtml(html)` wrap words in `<span class="dw">` only when the dictionary is on; one capturing click listener opens `openWord()`. "I know it" / "+ Card" write to the Words tab's known list / chosen words. |
+| `static/focus.js` | "One by one" view in Cut Audio (toolbar button or double-click a row): current cue large, Previous/Next over the visible (filtered) cues, Play, Select, Auto-play (`#fvAuto`). Keys ← → Space Enter Esc. `renderList`/`setSel`/`markPlaying` call `fvRefresh`/`fvSync`. Loaded after `dict.js`. |
 | `static/style.css` | CSS variables; dark theme via `prefers-color-scheme`. |
 | `GUIDE.fa.md` | Simple user guide in Persian — update it when user-facing features change. |
-| `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. `known_words.json` likewise. |
+| `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. `known_words.json` and `settings.json` likewise. |
 
 ## API (all `POST`, JSON body, header `X-Token: <token>`)
 
@@ -81,6 +85,9 @@ Without opening a browser (for previews/tests):
 | `/api/peaks` | `{start, end, buckets}` (ms, loaded audio) → `{peaks: [0..1]}`. |
 | `/api/save_srt` | `{srt_path, cues:[{start,end,text}]}` → `{path, count}`; writes `<name>.edited.srt`. |
 | `/api/drill` | Cut params + `repeats` (1–5), `gap` (s; negative = × clip length), `slow`, `order` → `{job}` (`output`, `lrc`, `duration`). |
+| `/api/dict/status` | → `{folder, configured, guess, exists, files:[{name, words, persian}], ok}`. |
+| `/api/dict/folder` | `{folder}` (empty = automatic) → status; 400 if no Norwegian dictionary there. |
+| `/api/dict/word` | `{w}` → `{word, key, lemmas[], compound, name}`. 409 when no dictionary is connected. |
 | `/api/tr/cancel` | `{job}` kills the running subprocess. |
 | `/api/tr/install` | `{what: whisper\|ytdlp, python}` → `{job}` running `pip install --upgrade`. |
 
@@ -93,7 +100,7 @@ passes `metadata_errors=` that PyAV ≥ 15 rejects). Models are cached by Huggin
 `~/.cache/huggingface/hub` (`HF_HOME` / `HF_HUB_CACHE` respected).
 
 `GET /api/job?id=…` (token header) → `{done, total, errors[], files[], finished, output, html}`.
-`GET /audio?t=TOKEN` streams the loaded audio; `GET /clip?t=TOKEN&f=<file name>` streams a file from the
+`GET /dict_sound?t=TOKEN&f=&e=&n=` returns a dictionary recording (MP3 bytes from `assets`). `GET /audio?t=TOKEN` streams the loaded audio; `GET /clip?t=TOKEN&f=<file name>` streams a file from the
 last scanned folder (name only, no paths; extension must be in `anki.MEDIA_EXTS`).
 
 ### `/api/anki/export` parameters

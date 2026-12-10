@@ -17,6 +17,7 @@ import align
 import anki
 import audio_tools
 import dialogs
+import dictionary
 import drill
 import exporter
 import naming
@@ -360,13 +361,26 @@ def api_vocab_known(b):
     return vocab.known(str(b.get("lang") or ""), add[:20000], rem[:20000])
 
 
+def api_dict_status(b):
+    return dictionary.status()
+
+
+def api_dict_folder(b):
+    return dictionary.set_folder(str(b.get("folder") or ""))
+
+
+def api_dict_word(b):
+    return dictionary.lookup(str(b.get("w") or "")[:80])
+
+
 ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name": api_preview_name,
           "/api/export": api_export, "/api/text": api_text, "/api/open_folder": api_open_folder,
           "/api/anki/template": api_anki_template, "/api/anki/scan": api_anki_scan,
           "/api/anki/export": api_anki_export, "/api/anki/decks": api_anki_decks,
           "/api/tr/status": api_tr_status, "/api/tr/start": api_tr_start, "/api/tr/cancel": api_tr_cancel,
           "/api/tr/install": api_tr_install, "/api/tr/translate": api_tr_translate, "/api/vocab/known": api_vocab_known,
-          "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill}
+          "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill,
+          "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word}
 
 
 # ---------------------------------------------------------------- HTTP handler
@@ -417,6 +431,14 @@ class Handler(BaseHTTPRequestHandler):
             folder, name = STATE["clips"], q.get("f", [""])[0]
             ok = folder and name and Path(name).name == name and Path(name).suffix.lower() in anki.MEDIA_EXTS
             return self._serve_audio(q, os.path.join(folder, name) if ok else None)
+        if u.path == "/dict_sound":
+            if q.get("t", [""])[0] != TOKEN:
+                return self._send(403, {"error": "forbidden"})
+            try:
+                data = dictionary.sound(*(q.get(k, [""])[0] for k in ("f", "e", "n")))
+            except dictionary.ApiError as e:
+                return self._send(e.code, {"error": e.msg})
+            return self._send(200, data, "audio/mpeg")
         if u.path == "/api/job":
             if not self._authorized():
                 return self._send(403, {"error": "forbidden"})
@@ -436,6 +458,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, fn(json.loads(raw or b"{}")))
         except ApiError as e:
             self._send(400, {"error": str(e)})
+        except dictionary.ApiError as e:
+            self._send(e.code, {"error": e.msg})
         except Exception as e:
             self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
