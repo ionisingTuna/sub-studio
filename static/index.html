@@ -89,8 +89,10 @@
         <h2>Save</h2>
         <label>Save to <small>(empty = next to the media file)</small></label>
         <div class="field"><input id="trSaveDir" data-persist placeholder="Next to the media file" spellcheck="false"><button class="btn" data-browse="folder" data-target="trSaveDir">Browse</button></div>
+        <div class="checks col mt">
         <label class="check"><input type="checkbox" checked disabled> Subtitles (.srt) <small>&middot; always, used by Cut Audio</small></label>
-        <label class="check"><input type="checkbox" id="trSaveTxt" data-persist> Plain text (.txt)</label>
+        <label class="check"><input type="checkbox" id="trSaveTxt" data-persist> Plain text (.txt) too</label>
+        </div>
         <div id="trTxtBox" class="hidden">
           <div class="grid2">
             <div><label>Layout</label>
@@ -99,6 +101,7 @@
             <div><label>Line breaks inside a subtitle</label>
               <select id="trTxtJoin" data-persist><option value="space">Join with a space</option><option value="keep">Keep</option></select></div>
           </div>
+          <label class="check"><input type="checkbox" id="trTxtTimes" data-persist> Start time before each line <small>[00:01:23]</small></label>
           <label class="check"><input type="checkbox" id="trTxtBrackets" data-persist> Remove [notes] and (notes)</label>
           <label class="check"><input type="checkbox" id="trTxtMusic" data-persist checked> Remove music symbols &#9834;</label>
           <label class="check"><input type="checkbox" id="trTxtDedupe" data-persist checked> Skip repeated identical lines</label>
@@ -134,13 +137,26 @@
 <section id="tab-cut" class="tabpane active">
   <div class="layout">
     <aside class="side">
+      <div class="card session">
+        <h2>Session <span class="sessname" id="sessName" title="Everything you load, tick, edit and set here can be saved to one file and opened again later">not saved</span></h2>
+        <div class="btnrow">
+          <button class="btn sm primary" id="sessSave" title="Save the session (Ctrl+S)">Save</button>
+          <button class="btn sm" id="sessSaveAs" title="Save the session to a new file">Save as&hellip;</button>
+          <button class="btn sm" id="sessOpen" title="Open a saved session">Open&hellip;</button>
+          <span class="spacer"></span>
+          <button class="btn sm danger" id="sessClear" title="Start over: remove the loaded files, ticks and edits (no files are deleted)">Clear</button>
+        </div>
+        <select id="sessRecent" class="mt8" title="Open a recent session"><option value="">Recent sessions&hellip;</option></select>
+        <label class="check mt"><input type="checkbox" id="sessAuto" data-persist checked> Save changes to the session file automatically</label>
+      </div>
+
       <div class="card">
         <h2>Files</h2>
         <label>Audio file</label>
         <div class="field"><input id="audioPath" data-persist placeholder="Choose an audio file&hellip;" spellcheck="false"><button class="btn" data-browse="audio" data-target="audioPath">Browse</button></div>
-        <label>Subtitle file (.srt)</label>
+        <label>Subtitle 1 <span class="opt">its times cut the clips</span></label>
         <div class="field"><input id="srtPath" data-persist placeholder="Choose an SRT file&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="srtPath">Browse</button></div>
-        <label>Second subtitle <span class="opt">optional &middot; e.g. a translation</span></label>
+        <label>Subtitle 2 <span class="opt">optional &middot; e.g. a translation, paired by time</span></label>
         <div class="field"><input id="srt2Path" data-persist placeholder="Second SRT (another language)&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="srt2Path">Browse</button></div>
         <div class="sub2row">
           <label title="Move the second subtitle in time if it is early (+) or late (-) compared to the first one">Shift (ms)</label>
@@ -149,6 +165,14 @@
           <button class="btn sm" id="clearSub2" title="Remove the second subtitle">Clear</button>
         </div>
         <div class="hint2" id="sub2Info"></div>
+        <details class="adv" id="retimeBox"><summary>Cut by the times of another SRT</summary>
+          <p class="note">Use a subtitle file only for its <b>time ranges</b> (e.g. the site&rsquo;s or a teacher&rsquo;s SRT whose
+            sentences you like). The text of Subtitle 1 &mdash; word by word when Whisper made it &mdash; and of Subtitle 2
+            is placed into those ranges by time. Saved as <code>name.retimed.srt</code>; the originals stay as they are.</p>
+          <div class="field"><input id="refPath" data-persist placeholder="SRT with the time ranges you want&hellip;" spellcheck="false"><button class="btn" data-browse="srt" data-target="refPath">Browse</button></div>
+          <div class="doneacts mt8"><button class="btn sm" id="retimeGo">Use these times</button></div>
+          <div class="hint2" id="retimeInfo"></div>
+        </details>
         <details class="adv" id="trlBox"><summary>No translation? Make one offline</summary>
           <p class="note">Translates the first subtitle line by line with <b>NLLB-200</b> (free, runs on your computer;
             the model downloads once, ~620&nbsp;MB, non-commercial licence). Uses the Python chosen for Whisper.</p>
@@ -221,15 +245,19 @@
           the real clips and plays them instead of its computer voice. The second subtitle becomes the translation.</p>
         <label>Tags <small>(comma separated, e.g. <code>peppa, episode-1</code>)</small></label>
         <input id="ntTags" data-persist placeholder="peppa, episode-1" dir="auto">
-        <div class="grid2">
-          <div><label>Level</label><select id="ntLevel" data-persist><option value="">Choose in Norsk Trainer</option>
-            <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
-            <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></div>
-          <div><label>File name <small>(optional)</small></label><input id="ntName" placeholder="Name of the video"></div>
-        </div>
+        <label>Level <small>(1 = easiest &middot; written into the file for every sentence)</small></label>
+        <select id="ntLevel" data-persist><option value="">No level &mdash; choose it in Norsk Trainer</option>
+          <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+          <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
+        <label>File name <small>(optional &middot; empty = the audio file&rsquo;s name)</small></label>
+        <input id="ntName" placeholder="e.g. Peppa episode 4" dir="auto">
+        <label>Save to <small>(empty = the Output folder above)</small></label>
+        <div class="field"><input id="ntOutDir" data-persist placeholder="Output folder" spellcheck="false"><button class="btn" data-browse="folder" data-target="ntOutDir">Browse</button></div>
         <label class="check mt"><input type="checkbox" id="ntAudio" data-persist checked> Include the audio clips (.zip)</label>
-        <div class="doneacts"><button class="btn" id="ntMake">Make Norsk Trainer file</button><button class="btn sm hidden" id="ntOpen">Show file</button></div>
+        <div class="doneacts mt8"><button class="btn primary" id="ntMake">Make Norsk Trainer file</button></div>
         <div class="hint2" id="ntStatus"></div>
+        <div class="outfile hidden" id="ntDone"><code id="ntPath" dir="ltr"></code>
+          <div class="doneacts"><button class="btn sm" id="ntOpen">&#128193; Open folder</button><button class="btn sm" id="ntCopy">Copy path</button></div></div>
       </div>
 
       <div class="card">
@@ -261,6 +289,7 @@
         <span id="dirty" class="dirty hidden" title="Edits are kept in memory until you save">&#9679; Unsaved edits</span>
         <button class="btn sm hidden" id="saveSrt" title="Save as &lt;name&gt;.edited.srt (the original is not touched)">Save SRT</button>
         <button class="btn sm hidden" id="revertSrt" title="Drop the edits">Revert</button>
+        <span class="spacer"></span>
         <button class="btn sm" id="fvOpen" title="Show one subtitle large and go through them one by one (or double-click a subtitle)">&#9974; One by one</button>
         <button class="btn" id="toAnki" title="Make an Anki deck from the selected subtitles">Anki deck&hellip;</button>
         <button class="btn primary" id="exportBtn">Export selected</button>
@@ -280,6 +309,7 @@
           <div class="ed-nudge"><span>End</span><button class="btn sm" data-n="end:-50">&minus;50</button><button class="btn sm" data-n="end:50">+50</button></div>
         </div>
         <textarea id="edText" rows="2" dir="auto" spellcheck="false"></textarea>
+        <textarea id="edText2" rows="1" dir="auto" spellcheck="false" placeholder="Second line (translation)&hellip;"></textarea>
         <div class="ed-row">
           <button class="btn sm" id="edPrev" title="Previous subtitle (Alt+&uarr;)">&uarr; Prev</button><button class="btn sm" id="edNext" title="Next subtitle (Alt+&darr;)">Next &darr;</button>
           <span class="spacer"></span>
@@ -290,9 +320,17 @@
       </div>
       <div id="focusView" class="focusview hidden">
         <div class="fv-head"><span class="fv-num" id="fvNum"></span><span class="fv-time" id="fvTime"></span><span class="spacer"></span>
-          <span class="fv-pos" id="fvPos"></span><button class="btn sm" id="fvClose" title="Close (Esc)">&#10005;</button></div>
+          <span class="fv-pos" id="fvPos"></span><button class="btn sm" id="fvEditBtn" title="Edit the text of this subtitle (E)">&#9998; Edit</button><button class="btn sm" id="fvClose" title="Close (Esc)">&#10005;</button></div>
         <div class="fv-text" id="fvText" dir="auto"></div>
         <div class="fv-text2" id="fvText2" dir="auto"></div>
+        <div class="fv-edit hidden" id="fvEdit">
+          <label for="fvEditText">Subtitle</label>
+          <textarea id="fvEditText" rows="2" dir="auto" spellcheck="false"></textarea>
+          <label for="fvEditText2">Second line <small>(translation)</small></label>
+          <textarea id="fvEditText2" rows="2" dir="auto" spellcheck="false" placeholder="Empty = no second line"></textarea>
+          <div class="fv-editbar"><button class="btn sm primary" id="fvEditSave">Save</button><button class="btn sm" id="fvEditCancel">Cancel</button>
+            <span class="count">Ctrl+Enter saves &middot; Esc cancels &middot; written to <code>name.edited.srt</code> with &ldquo;Save SRT&rdquo;</span></div>
+        </div>
         <div class="fv-bar">
           <button class="btn" id="fvPrev" title="Previous subtitle (&larr;)">&larr; Previous</button>
           <label class="check fv-sel" title="Select / deselect (Enter)"><input type="checkbox" id="fvSel"> Selected</label>
@@ -338,6 +376,7 @@
           <label class="check"><input type="checkbox" id="tMusic" data-persist> Remove music symbols &#9834;</label>
           <label class="check"><input type="checkbox" id="tDash" data-persist> Remove leading dialogue dashes</label>
           <label class="check"><input type="checkbox" id="tDedupe" data-persist> Skip repeated identical lines</label>
+          <label class="check"><input type="checkbox" id="tTimes" data-persist> Start time before each line [00:01:23]</label>
         </div>
       </div>
     </aside>
@@ -498,5 +537,6 @@
 <script src="/static/editor.js"></script>
 <script src="/static/dict.js"></script>
 <script src="/static/focus.js"></script>
+<script src="/static/session.js"></script>
 </body>
 </html>

@@ -16,12 +16,15 @@ function fvOpen(id) {
   fvGo(id, false);
 }
 function fvClose() {
+  fvEditEnd();
   $('#focusView').classList.add('hidden');
   $('#fvOpen').classList.remove('on');
   $$('#list .row.cur').forEach(r => r.classList.remove('cur'));
 }
 function fvGo(id, autoplay = true) {
+  if (fv.editing && id !== fv.id) fvEditSave();
   fv.id = id;
+  if (typeof sessTouch === 'function') sessTouch();
   fvRefresh();
   const row = state.rows[id];
   if (row) row.scrollIntoView({ block: 'nearest' });
@@ -57,7 +60,8 @@ function fvRefresh() {
   $('#fvText').innerHTML = typeof dictHtml === 'function' ? dictHtml(t) : esc(t);
   const t2 = c.text2 ? cleanText(c.text2) : '';
   $('#fvText2').textContent = t2;
-  $('#fvText2').hidden = !t2;
+  $('#fvText2').hidden = !t2 || !!fv.editing;
+  $('#fvText').hidden = !!fv.editing;
   $('#fvPrev').disabled = i <= 0;
   $('#fvNext').disabled = i >= vis.length - 1;
   fvSync();
@@ -70,6 +74,41 @@ function fvSync() {
   $('#focusView').classList.toggle('on', on);
   $('#fvPlay').innerHTML = state.playing === fv.id && !player.paused ? '&#10073;&#10073; Pause' : '&#9654; Play';
 }
+
+// ---- edit the text (both lines) right here; kept like the editor's edits (Save SRT / session)
+const fvEditing = () => !!fv.editing;
+function fvEditStart() {
+  const c = fvCue(); if (!c) return;
+  fv.editing = true;
+  $('#fvEditText').value = c.text; $('#fvEditText2').value = c.text2 || '';
+  $('#fvEdit').classList.remove('hidden'); $('#fvText').hidden = true; $('#fvText2').hidden = true;
+  $('#fvEditBtn').classList.add('on');
+  $('#fvEditText').focus();
+}
+function fvEditEnd() {
+  if (!fv.editing) return;
+  fv.editing = false;
+  $('#fvEdit').classList.add('hidden'); $('#fvText').hidden = false;
+  $('#fvEditBtn').classList.remove('on');
+  fvRefresh();
+}
+function fvEditSave() {
+  const c = fvCue(); if (!c || !fv.editing) return fvEditEnd();
+  const t = $('#fvEditText').value.replace(/\r\n/g, '\n').trim(), t2 = $('#fvEditText2').value.replace(/\r\n/g, '\n').trim();
+  if (!t) return toast('The subtitle text cannot be empty (use Delete in the editor to remove a subtitle).', 'warn');
+  const ch1 = t !== c.text.trim(), ch2 = t2 !== (c.text2 || '').trim();
+  if (ch1) c.text = t;
+  if (ch2) c.text2 = t2;
+  if (ch1 || ch2) { updateRow(c); markDirty(ch2); toast('Edited — “Save SRT” writes it to a file (or save the session).', 'ok'); }
+  fvEditEnd();
+}
+$('#fvEditBtn').onclick = () => (fvEditing() ? fvEditSave() : fvEditStart());
+$('#fvEditSave').onclick = fvEditSave;
+$('#fvEditCancel').onclick = fvEditEnd;
+$('#fvEdit').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fvEditSave(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fvEditEnd(); }
+});
 
 $('#fvOpen').onclick = () => (fvOpenNow() ? fvClose() : fvOpen());
 $('#fvClose').onclick = fvClose;
@@ -97,5 +136,6 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft') { e.preventDefault(); fvMove(-1); }
   else if (e.key === ' ') { e.preventDefault(); $('#fvPlay').click(); }
   else if (e.key === 'Enter') { e.preventDefault(); toggle(fv.id, false); }
+  else if (e.key === 'e' || e.key === 'E') { e.preventDefault(); fvEditStart(); }
   else if (e.key === 'Escape') fvClose();
 });

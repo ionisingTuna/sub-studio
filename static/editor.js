@@ -8,19 +8,22 @@ const PAD_MS = 1500, MIN_MS = 100;
 const edCue = () => state.cues.find(c => c.id === ed.id);
 const edIdx = () => state.cues.findIndex(c => c.id === ed.id);
 
-function markDirty() {
+function markDirty(second) {
   state.dirty = true;
+  if (second) state.dirty2 = true;
   ['dirty', 'saveSrt', 'revertSrt'].forEach(id => $('#' + id).classList.remove('hidden'));
+  if (typeof sessTouch === 'function') sessTouch();
 }
 function clearDirty() {
-  state.dirty = false;
+  state.dirty = false; state.dirty2 = false;
   ['dirty', 'saveSrt', 'revertSrt'].forEach(id => $('#' + id).classList.add('hidden'));
 }
 function updateRow(c) {
   const r = state.rows[c.id];
   if (!r) return;
   $('.time', r).textContent = `${fmt(c.start)} → ${fmt(c.end)}  ·  ${((c.end - c.start) / 1000).toFixed(1)}s`;
-  $('.txt', r).textContent = cleanText(c.text);
+  $('.txt', r).innerHTML = typeof dictHtml === 'function' ? dictHtml(cleanText(c.text)) : esc(cleanText(c.text));
+  setTxt2(r, cleanText(c.text2 || ''));
   r._text = (c.index + ' ' + cleanText(c.text) + ' ' + cleanText(c.text2 || '')).toLowerCase();
 }
 
@@ -32,7 +35,7 @@ async function openEditor(id) {
   $('#editor').classList.remove('hidden');
   if (state.rows[id]) { state.rows[id].classList.add('editing'); state.rows[id].scrollIntoView({ block: 'nearest' }); }
   $('#edTitle').textContent = '#' + c.index;
-  $('#edText').value = c.text;
+  $('#edText').value = c.text; $('#edText2').value = c.text2 || '';
   ed.view = [Math.max(0, c.start - PAD_MS), c.end + PAD_MS];
   ed.peaks = []; edDraw();
   const req = ++ed.reqId, canvas = $('#edWave');
@@ -130,6 +133,7 @@ $$('[data-n]').forEach(b => b.onclick = () => {
 $('#edPlay').onclick = () => { const c = edCue(); if (c) playRange(c.start, c.end); };
 $('#edClose').onclick = closeEditor;
 $('#edText').addEventListener('input', () => { const c = edCue(); if (!c) return; c.text = $('#edText').value; updateRow(c); markDirty(); });
+$('#edText2').addEventListener('input', () => { const c = edCue(); if (!c) return; c.text2 = $('#edText2').value; updateRow(c); markDirty(true); });
 function edMove(d) { const i = edIdx() + d; if (i >= 0 && i < state.cues.length) { openEditor(state.cues[i].id); } }
 $('#edPrev').onclick = () => edMove(-1);
 $('#edNext').onclick = () => edMove(1);
@@ -172,13 +176,15 @@ document.addEventListener('keydown', (e) => {
 // ---- save / revert
 async function saveSrt() {
   const d = await api('/api/save_srt', { srt_path: $('#srtPath').value.trim(),
-    cues: state.cues.map(c => ({ start: c.start, end: c.end, text: c.text })) });
+    srt2_path: $('#srt2Path').value.trim(), save_text2: !!state.dirty2,
+    cues: state.cues.map(c => ({ start: c.start, end: c.end, text: c.text, text2: c.text2 || '' })) });
   const keepSel = new Set(state.cues.filter(c => state.selected.has(c.id)).map(c => c.start));
   clearDirty(); closeEditor();
   $('#srtPath').value = d.path; keep($('#srtPath'));
+  if (d.path2) { $('#srt2Path').value = d.path2; $('#shift2').value = 0; keep($('#srt2Path')); keep($('#shift2')); }
   await loadSubs();
   state.cues.forEach(c => setSel(c.id, keepSel.has(c.start))); updateCount(); updatePreview();
-  toast(`Saved ${d.count} subtitles to ${d.path.split(/[\\/]/).pop()}`, 'ok');
+  toast(`Saved ${d.count} subtitles to ${d.path.split(/[\\/]/).pop()}` + (d.path2 ? ` and the second lines to ${d.path2.split(/[\\/]/).pop()}` : ''), 'ok');
   return d.path;
 }
 async function ensureSaved() {          // called before export / Anki / drill

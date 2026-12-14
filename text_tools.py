@@ -30,6 +30,11 @@ def clean_lines(text: str, o: dict) -> list:
     return lines
 
 
+def _hms(ms: int) -> str:
+    s = max(0, int(ms)) // 1000
+    return "%02d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60)
+
+
 def srt_to_text(cues: list, o: dict) -> str:
     items = []
     glue = " " if o.get("join", "space") == "space" else "\n"
@@ -38,11 +43,15 @@ def srt_to_text(cues: list, o: dict) -> str:
         if not lines:
             continue
         item = glue.join(lines)
-        if o.get("dedupe") and items and items[-1] == item:
+        if o.get("dedupe") and items and items[-1][1] == item:
             continue
-        items.append(item)
+        items.append((c.start, item))
 
     layout = o.get("layout", "lines")
+    if o.get("times") and layout in ("lines", "blank", "custom"):
+        items = [f"[{_hms(s)}] {t}" for s, t in items]
+    else:
+        items = [t for _, t in items]
     if layout == "blank":
         out = "\n\n".join(items)
     elif layout == "paragraph":

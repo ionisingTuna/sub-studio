@@ -8,12 +8,17 @@ A small local app (Python, standard library only) with a browser UI:
   [faster-whisper](https://github.com/SYSTRAN/faster-whisper) makes an `.srt` split into sentences.
   Free and offline (the model downloads once). One click sends the result to Cut Audio or Anki.
   Split into sentences, Whisper segments, or **the time ranges of another SRT**; save `.srt` and
-  optionally plain `.txt` (layout options) to any folder.
+  optionally plain `.txt` (layout options, start times) to any folder — or later from any result.
 
 - **Cut Audio** — split an audio/video file into clips using an `.srt` file, with name templates,
   offsets and optional text files per clip. Add a **second subtitle** (e.g. a translation): it is
-  matched to the first one by time (largest overlap, nearest within 1 s, optional shift in ms) and
-  saved as `clip.trans.txt`.
+  matched to the first one by time (largest overlap, nearest within 1 s, optional shift in ms; a clip
+  left empty borrows a long line that covers it) and saved as `clip.trans.txt`. Clips without a pair
+  are marked and can be listed. Or **cut by the times of another SRT**: its time ranges, the text of
+  your subtitles (word by word with Whisper's timings).
+  **Sessions**: save everything (files, ticks, edits of both lines, current sentence, settings) to a
+  `.session.json`, open it again in one click from a recent list, auto-save, or clear and start over.
+  Edit both lines in the **One by one** view.
 - **SRT → Text** — turn subtitles into clean plain text (several layouts and cleanup options).
 - **Anki Deck** — build beautiful listening flash cards:
   - from the subtitles selected in the app, or from a folder of saved clips
@@ -40,7 +45,7 @@ A small local app (Python, standard library only) with a browser UI:
   instead of its computer voice.
 - **Dictionary** (optional, Norwegian) — click any word to see it in the Lexin dictionary saved by
   Anki Card Generator: meanings in English and optionally Persian, examples, word forms with
-  recordings, compound words split into parts. Switch it on in **Settings** (the gear at the top).
+  recordings (the computer's Norwegian voice when there is no recording), compound words split into parts. Switch it on in **Settings** (the gear at the top).
 
 ## Requirements
 

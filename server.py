@@ -26,6 +26,7 @@ import srt_parser
 import text_tools
 import transcribe
 import vocab
+import words
 
 _HERE = Path(__file__).resolve().parent
 # Works with the "static/" sub-folder or with all files placed next to server.py
@@ -75,7 +76,7 @@ def _load_cues(path: str):
 # ---------------------------------------------------------------- API handlers
 def api_browse(b):
     try:
-        return {"path": dialogs.pick(b.get("kind", "audio"), b.get("initial", ""))}
+        return {"path": dialogs.pick(b.get("kind", "audio"), b.get("initial", ""), str(b.get("name") or ""))}
     except RuntimeError as e:
         raise ApiError(str(e))
 
@@ -95,7 +96,8 @@ def api_load(b):
             return out
         for d, t in zip(out["cues"], al["texts"]):
             d["text2"] = t
-        out["second"] = {"matched": al["matched"], "total": al["total"], "rtl": align.is_rtl(" ".join(al["texts"])[:4000])}
+        out["second"] = {"matched": al["matched"], "total": al["total"], "shared": al.get("shared", 0),
+                         "rtl": align.is_rtl(" ".join(al["texts"])[:4000])}
     return out
 
 
@@ -150,7 +152,9 @@ def api_open_folder(b):
     p = b.get("path", "")
     if not (os.path.isdir(p) or os.path.isfile(p)):
         raise ApiError("Path does not exist.")
-    if sys.platform.startswith("win"):
+    if b.get("select") and os.path.isfile(p) and sys.platform.startswith("win"):
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(p)])     # folder with the file highlighted
+    elif sys.platform.startswith("win"):
         os.startfile(p)  # type: ignore[attr-defined]
     elif sys.platform == "darwin":
         subprocess.Popen(["open", p])
@@ -327,10 +331,119 @@ def api_save_srt(b):
         text = str(c.get("text") or "").replace("\r\n", "\n").strip()
         if text and z > a:
             out.append(f"{len(out) + 1}\n{srt_parser.fmt_ts(a)} --> {srt_parser.fmt_ts(z)}\n{text}\n")
+    _write_srt(dst, out)
+    res = {"path": str(dst), "count": len(out)}
+    # Edited second lines: '<second name>.edited.srt' with the first subtitle's times, so they pair 1:1
+    if b.get("save_text2"):
+        src2 = Path((b.get("srt2_path") or "").strip())
+        if (b.get("srt2_path") or "").strip() and src2.is_file():
+            dst2 = src2 if src2.stem.endswith((".edited", ".second")) else src2.with_name(src2.stem + ".edited.srt")
+        else:                                # typed second lines without a second subtitle file
+            base = dst.stem[:-7] if dst.stem.endswith(".edited") else dst.stem
+            dst2 = dst.with_name(base + ".second.srt")
+        if dst2 == dst:
+            raise ApiError("The first and second subtitle are the same file.")
+        out2 = []
+        for c in sorted(cues, key=lambda c: _int(c.get("start"))):
+            a, z = _int(c.get("start")), _int(c.get("end"))
+            t2 = str(c.get("text2") or "").replace("\r\n", "\n").strip()
+            if t2 and z > a and str(c.get("text") or "").strip():
+                out2.append(f"{len(out2) + 1}\n{srt_parser.fmt_ts(a)} --> {srt_parser.fmt_ts(z)}\n{t2}\n")
+        if out2:
+            _write_srt(dst2, out2)
+            res.update(path2=str(dst2), count2=len(out2))
+    return res
+
+
+def _write_srt(dst: Path, blocks: list):
     tmp = dst.with_name(dst.name + ".part")
-    tmp.write_text("\n".join(out), encoding="utf-8")
+    tmp.write_text("\n".join(blocks), encoding="utf-8")
     os.replace(tmp, dst)
-    return {"path": str(dst), "count": len(out)}
+
+
+def api_retime(b):
+    """Cut by the times of a reference SRT: '<name>.retimed.srt' gets the reference's time ranges and the
+    text of the first subtitle (word by word when Whisper's .words.json exists); the second subtitle is
+    paired to the new ranges the same way as in /api/load and saved as '<second name>.retimed.srt'."""
+    ref = _load_cues((b.get("ref_path") or "").strip())
+    src = Path((b.get("srt_path") or "").strip())
+    cues = _load_cues(str(src))
+    wt = [] if src.stem.endswith(".edited") else words.load(str(src))
+    clips = align.retime(ref, cues, wt)
+    if not clips:
+        raise ApiError("No text fell inside the reference time ranges. Do both files belong to the same audio?")
+    base = src.stem[:-8] if src.stem.endswith(".retimed") else src.stem
+    dst = src.with_name(base + ".retimed.srt")
+    _write_srt(dst, [f"{i}\n{srt_parser.fmt_ts(a)} --> {srt_parser.fmt_ts(z)}\n{t}\n" for i, (a, z, t) in enumerate(clips, 1)])
+    if wt:                                   # karaoke keeps working on the new file
+        words.sidecar(str(dst)).write_text(words.sidecar(str(src)).read_text(encoding="utf-8"), encoding="utf-8")
+    res = {"path": str(dst), "count": len(clips), "ref": len(ref), "words": bool(wt)}
+    p2 = Path((b.get("srt2_path") or "").strip())
+    if b.get("srt2_path") and p2.is_file():
+        new = [srt_parser.Cue(i, i + 1, a, z, t) for i, (a, z, t) in enumerate(clips)]
+        texts = align.align(new, align.load(str(p2)), _signed(b.get("shift2")))["texts"]
+        base2 = p2.stem[:-8] if p2.stem.endswith(".retimed") else p2.stem
+        dst2 = p2.with_name(base2 + ".retimed.srt")
+        out2 = [(c, t.strip()) for c, t in zip(new, texts) if t.strip()]
+        if out2:
+            _write_srt(dst2, [f"{i}\n{srt_parser.fmt_ts(c.start)} --> {srt_parser.fmt_ts(c.end)}\n{t}\n" for i, (c, t) in enumerate(out2, 1)])
+            res.update(path2=str(dst2), count2=len(out2))
+    return res
+
+
+def api_save_text(b):
+    """Plain text from an SRT next to it (or in `out_dir`): '<name>.txt', never overwriting."""
+    src = Path((b.get("srt_path") or "").strip())
+    cues = _load_cues(str(src))
+    text = text_tools.srt_to_text(cues, b.get("options") or {})
+    if not text.strip():
+        raise ApiError("No text in this subtitle file.")
+    out_dir = Path((b.get("out_dir") or "").strip() or src.parent)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = naming.unique_stem(out_dir, src.stem, [".txt"], False)
+    dst = out_dir / (stem + ".txt")
+    tmp = dst.with_name(dst.name + ".part")
+    tmp.write_text(text + "\n", encoding="utf-8")
+    os.replace(tmp, dst)
+    return {"path": str(dst)}
+
+
+SESSION_EXT = ".json"
+
+
+def _session_path(b) -> Path:
+    p = Path((b.get("path") or "").strip())
+    if not str(p) or p.suffix.lower() != SESSION_EXT:
+        raise ApiError("A session file ends with .session.json")
+    return p
+
+
+def api_session_save(b):
+    """Write the study session (paths, selection, edits, position, settings) to a JSON file."""
+    p = _session_path(b)
+    data = b.get("data")
+    if not isinstance(data, dict):
+        raise ApiError("Nothing to save.")
+    if not p.parent.is_dir():
+        raise ApiError("Folder not found: %s" % p.parent)
+    data = {"app": "Subtitle Studio", "kind": "session", "version": 1, **data}
+    tmp = p.with_name(p.name + ".part")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, p)
+    return {"path": str(p)}
+
+
+def api_session_load(b):
+    p = _session_path(b)
+    if not p.is_file():
+        raise ApiError("Session file not found.")
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError:
+        raise ApiError("This is not a Subtitle Studio session file.")
+    if not isinstance(data, dict) or data.get("kind") != "session":
+        raise ApiError("This is not a Subtitle Studio session file.")
+    return {"path": str(p), "data": data}
 
 
 def api_drill(b):
@@ -403,7 +516,9 @@ ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name":
           "/api/tr/status": api_tr_status, "/api/tr/start": api_tr_start, "/api/tr/cancel": api_tr_cancel,
           "/api/tr/install": api_tr_install, "/api/tr/translate": api_tr_translate, "/api/vocab/known": api_vocab_known,
           "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill,
-          "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word, "/api/nt/export": api_nt_export}
+          "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word, "/api/nt/export": api_nt_export,
+          "/api/retime": api_retime, "/api/save_text": api_save_text,
+          "/api/session/save": api_session_save, "/api/session/load": api_session_load}
 
 
 # ---------------------------------------------------------------- HTTP handler

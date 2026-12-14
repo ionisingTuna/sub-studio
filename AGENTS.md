@@ -41,7 +41,7 @@ Without opening a browser (for previews/tests):
 | `text_tools.py` | `clean_lines` (strip HTML/ASS tags, brackets, music, dashes) and `srt_to_text` layouts. |
 | `naming.py` | Output file-name templates (`{n} {seq} {text} {start} {end} {date} {time} {audio} {srt}`), `unique_stem`. |
 | `audio_tools.py` | ffmpeg wrapper: `cut(src, start_ms, end_ms, dst, ext)`, `to_mp3(src, dst)`. |
-| `align.py` | Second subtitle (translation) aligned to the primary one by time: each secondary cue goes to the primary cue it overlaps most, else the nearest within 1 s, else it is dropped; `shift_ms` first. `is_rtl()` detects Persian/Arabic/Hebrew. |
+| `align.py` | Second subtitle (translation) aligned to the primary one by time: each secondary cue goes to the primary cue it overlaps most, else the nearest within 1 s, else it is dropped; `shift_ms` first. `fill`: a primary cue left empty borrows the secondary cue covering ≥ half of it (`shared`). `retime(reference, cues, words)` = reference time ranges + text (word by word with Whisper word timings, else whole cues by overlap). `is_rtl()` detects Persian/Arabic/Hebrew. |
 | `words.py` | Word timings for karaoke: Whisper's `<srt stem>.words.json` sidecar (also found for `<stem>.edited.srt`), `timed_tokens()` maps them onto the (edited) text with difflib, interpolates gaps, estimates by length when there are none. |
 | `vocab.py` | Known-word lists per language in `known_words.json` (git-ignored runtime data). |
 | `drill.py` | Listening-drill job: one MP3 (sentence, pause, repeat, optional 0.8x first) + `.lrc`. PCM is joined with stdlib `wave`, encoded once. |
@@ -60,7 +60,8 @@ Without opening a browser (for previews/tests):
 | `static/editor.js` | Subtitle editor in Cut Audio: waveform (`/api/peaks`), drag edges, nudge, split / merge / delete. Edits live in `state.cues` with `state.dirty`; `ensureSaved()` writes `<name>.edited.srt` (never the original) before export / Anki / drill. |
 | `static/transcribe.js` | Transcribe tab UI (loaded after `app.js`, uses its helpers). Remembers the active tab, recent transcriptions and a running job id. |
 | `static/dict.js` | Settings modal (gear) and the word popup (loaded last). `#dictOn` / `#dictFa` are `data-persist` switches. `dictHtml(text)` / `dictWrapHtml(html)` wrap words in `<span class="dw">` only when the dictionary is on; one capturing click listener opens `openWord()`. "I know it" / "+ Card" write to the Words tab's known list / chosen words. |
-| `static/focus.js` | "One by one" view in Cut Audio (toolbar button or double-click a row): current cue large, Previous/Next over the visible (filtered) cues, Play, Select, Auto-play (`#fvAuto`). Keys ← → Space Enter Esc. `renderList`/`setSel`/`markPlaying` call `fvRefresh`/`fvSync`. Loaded after `dict.js`. |
+| `static/session.js` | Session card in Cut Audio: Save / Save as / Open / Recent / Clear. A `.session.json` holds every `[data-persist]` field of the Cut, Words and Anki tabs (+ `ntName`), ticked ids, unsaved cues (with `text2`) when dirty, current cue, `vocab.focus/chosen`. Auto-saves 1.5 s after a change (`sessTouch()`, called from `updateCount`, `markDirty`, `fvGo`); the last session reopens after a reload (waits for `appReady`). |
+| `static/focus.js` | "One by one" view in Cut Audio (toolbar button or double-click a row): current cue large, Previous/Next over the visible (filtered) cues, Play, Select, Auto-play (`#fvAuto`). Keys ← → Space Enter Esc. `renderList`/`setSel`/`markPlaying` call `fvRefresh`/`fvSync`. Edit (button or E) edits both lines in place (`markDirty(true)` when the second line changed). Loaded after `dict.js`. |
 | `static/style.css` | CSS variables; dark theme via `prefers-color-scheme`. |
 | `GUIDE.fa.md` | Simple user guide in Persian — update it when user-facing features change. |
 | `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. `known_words.json` and `settings.json` likewise. |
@@ -69,12 +70,12 @@ Without opening a browser (for previews/tests):
 
 | Route | Purpose |
 |---|---|
-| `/api/browse` | `{kind: audio\|srt\|folder, initial}` → `{path}` native picker. |
+| `/api/browse` | `{kind: audio\|srt\|folder\|session\|session_save, initial, name?}` → `{path}` native picker. |
 | `/api/load` | `{srt_path, audio_path, srt2_path?, shift2?}` → `{cues (+text2), audio_ok, ffmpeg, second?: {matched, total, rtl} \| {error}}`; remembers the audio for `/audio`. |
 | `/api/preview_name` | File-name template preview. |
 | `/api/export` | Start clip export job → `{job}`. |
 | `/api/text` | `{srt_path, options}` → `{text, count}`. |
-| `/api/open_folder` | Open a folder **or file** with the OS (used for "Open in Anki"). |
+| `/api/open_folder` | Open a folder **or file** with the OS (used for "Open in Anki"). `select: true` + a file → Explorer with the file highlighted (Windows). |
 | `/api/anki/template` | `{front, back, css}` — the card templates, used by the UI live preview. |
 | `/api/anki/scan` | `{folder}` → `{items:[{name, sentence, text_file}]}`; remembers the folder for `/clip`. |
 | `/api/anki/decks` | `{forget?: id}` → `{decks}` saved deck list. |
@@ -84,9 +85,12 @@ Without opening a browser (for previews/tests):
 | `/api/tr/translate` | `{srt_path, src, tgt (short codes in transcribe.NLLB), python, device}` → `{job}`; writes `<stem>.<tgt>.srt`. |
 | `/api/vocab/known` | `{lang, add?, remove?}` → `{words, langs}`. |
 | `/api/peaks` | `{start, end, buckets}` (ms, loaded audio) → `{peaks: [0..1]}`. |
-| `/api/save_srt` | `{srt_path, cues:[{start,end,text}]}` → `{path, count}`; writes `<name>.edited.srt`. |
+| `/api/save_srt` | `{srt_path, cues:[{start,end,text,text2}], srt2_path?, save_text2?}` → `{path, count, path2?}`; writes `<name>.edited.srt`, and with `save_text2` the second lines with the first subtitle's times to `<second>.edited.srt` (or `<name>.second.srt` without a second file). |
+| `/api/retime` | `{srt_path, ref_path, srt2_path?, shift2?}` → `{path, count, ref, words, path2?}`; writes `<name>.retimed.srt` (+ `.retimed.words.json`) and `<second>.retimed.srt`. |
+| `/api/save_text` | `{srt_path, options (text_tools, incl. times), out_dir?}` → `{path}`; `<name>.txt`, unique name. |
+| `/api/session/save` | `{path (*.json), data}` → `{path}`. `/api/session/load` `{path}` → `{path, data}` (`kind: "session"`). |
 | `/api/drill` | Cut params + `repeats` (1–5), `gap` (s; negative = × clip length), `slow`, `order` → `{job}` (`output`, `lrc`, `duration`). |
-| `/api/nt/export` | Cut params + `audio` (bool), `tags` (comma separated), `level` (`""` or 1–10), `file_name?` → `{job}` (`output`, `count`, `audio`). |
+| `/api/nt/export` | Cut params + `audio` (bool), `tags` (comma separated), `level` (`""` or 1–10), `file_name?` → `{job}` (`output`, `count`, `audio`). `out_dir` = the card's "Save to" or the Output folder. The UI asks when a bare 1–10 sits in File name with no Level (users mixed them up). |
 | `/api/dict/status` | → `{folder, configured, guess, exists, files:[{name, words, persian}], ok}`. |
 | `/api/dict/folder` | `{folder}` (empty = automatic) → status; 400 if no Norwegian dictionary there. |
 | `/api/dict/word` | `{w}` → `{word, key, lemmas[], compound, name}`. 409 when no dictionary is connected. |

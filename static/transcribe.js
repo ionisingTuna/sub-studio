@@ -87,6 +87,18 @@ async function trInstall(what) {
   } catch (e) { toast(e.message); }
 }
 
+const trTxtOptions = () => ({ layout: $('#trTxtLayout').value, join: $('#trTxtJoin').value, html: true, ass: true,
+  brackets: $('#trTxtBrackets').checked, music: $('#trTxtMusic').checked, dedupe: $('#trTxtDedupe').checked, times: $('#trTxtTimes').checked });
+// Plain text from a finished SRT with the options of the Save card (any time later, no new transcription)
+async function trSaveText(srt) {
+  if (!$('#trSaveTxt').checked) { $('#trSaveTxt').checked = true; keep($('#trSaveTxt')); trTxtToggle(); }
+  try {
+    const d = await api('/api/save_text', { srt_path: srt, out_dir: $('#trSaveDir').value.trim(), options: trTxtOptions() });
+    toast('Text saved: ' + d.path, 'ok');
+    return d.path;
+  } catch (e) { toast(e.message); }
+}
+
 // ---- start / cancel / progress
 $('#trStart').onclick = async () => {
   const body = {
@@ -96,8 +108,7 @@ $('#trStart').onclick = async () => {
     language: $('#trLang').value.trim(), device: $('#trDevice').value, vad: $('#trVad').checked,
     mode: $('#trMode').value, max_dur: $('#trMaxDur').value, prompt: $('#trPrompt').value,
     reference: $('#trRef').value.trim(), srt_dir: $('#trSaveDir').value.trim(), save_txt: $('#trSaveTxt').checked,
-    txt_options: { layout: $('#trTxtLayout').value, join: $('#trTxtJoin').value, html: true, ass: true,
-      brackets: $('#trTxtBrackets').checked, music: $('#trTxtMusic').checked, dedupe: $('#trTxtDedupe').checked },
+    txt_options: trTxtOptions(),
   };
   try {
     const { job } = await api('/api/tr/start', body);
@@ -178,6 +189,10 @@ function trFinished(j) {
     btn('Use as 2nd subtitle', '', () => trUseSecond(j.srt));
   }
   if (j.txt) btn('📄 Open text', '', () => api('/api/open_folder', { path: j.txt }).catch(e => toast(e.message)));
+  if (j.srt) btn(j.txt ? 'Save text again' : 'Save as text (.txt)', '', async () => {
+    const p = await trSaveText(j.srt);
+    if (p) api('/api/open_folder', { path: p }).catch(e => toast(e.message));
+  });
   btn('📁 Open folder', '', () => api('/api/open_folder', { path: dirName(j.srt || j.media) }).catch(e => toast(e.message)));
   box.appendChild(acts);
   if (j.site_subs && j.site_subs.length) {
@@ -226,10 +241,11 @@ function trRenderRecent() {
     $('small', r).textContent = [it.when, it.lang, it.count ? it.count + ' lines' : ''].filter(Boolean).join(' · ');
     const b1 = document.createElement('button'); b1.className = 'btn sm'; b1.textContent = 'Cut Audio'; b1.onclick = () => trUse(it.media, it.srt, 'cut');
     const b2 = document.createElement('button'); b2.className = 'btn sm'; b2.textContent = 'Anki'; b2.onclick = () => trUse(it.media, it.srt, 'anki');
+    const b5 = document.createElement('button'); b5.className = 'btn sm'; b5.textContent = '.txt'; b5.title = 'Save the subtitles as plain text (options in the Save card)'; b5.onclick = () => trSaveText(it.srt);
     const b4 = document.createElement('button'); b4.className = 'btn sm'; b4.textContent = 'As 2nd'; b4.title = 'Use as the second subtitle in Cut Audio'; b4.onclick = () => trUseSecond(it.srt);
     const b3 = document.createElement('button'); b3.className = 'btn sm'; b3.textContent = '✕'; b3.title = 'Remove from this list';
     b3.onclick = () => { trStore.set('trRecent', JSON.stringify(trRecent().filter(x => x.srt !== it.srt))); trRenderRecent(); };
-    r.append(b1, b2, b4, b3); box.appendChild(r);
+    r.append(b1, b2, b4, b5, b3); box.appendChild(r);
   });
 }
 

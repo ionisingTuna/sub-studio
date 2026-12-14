@@ -86,11 +86,34 @@ document.addEventListener('click', e => {
 const faLine = t => dictFa() && t ? `<div class="fa" dir="rtl" lang="fa">${esc(t)}</div>` : '';
 const sndUrl = (f, e, n) => '/dict_sound?' + new URLSearchParams({ t: TOKEN, f, e, n });
 function dictPlay(url, btn) {
+  if (window.speechSynthesis) speechSynthesis.cancel();
   D.audio.pause(); D.audio.src = url;
   $$('#wcard .playing').forEach(b => b.classList.remove('playing'));
   if (btn) { btn.classList.add('playing'); D.audio.onended = D.audio.onerror = () => btn.classList.remove('playing'); }
   D.audio.play().catch(() => toast('Could not play the recording.'));
 }
+
+// Words without a Lexin recording (e.g. many adverbs like "enda") are read by the computer's voice.
+// Uses a Norwegian voice when one is installed (Windows: Settings → Time & language → Speech → Add voices).
+function nbVoice() {
+  const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  return vs.find(v => /^(nb|no|nn)([-_]|$)/i.test(v.lang)) || vs.find(v => /norw|norsk|bokm/i.test(v.name)) || null;
+}
+if (window.speechSynthesis) speechSynthesis.getVoices();          // starts loading the list
+function dictSpeak(text, btn) {
+  if (!window.speechSynthesis) return toast('This browser cannot speak text.');
+  D.audio.pause(); speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text), v = nbVoice();
+  u.lang = v ? v.lang : 'nb-NO'; if (v) u.voice = v; u.rate = 0.9;
+  if (!v && !D.voiceWarned) {
+    D.voiceWarned = true;
+    toast('No Norwegian voice is installed, so another voice reads it. Windows: Settings → Time & language → Speech → Add voices → Norwegian.', 'warn');
+  }
+  $$('#wcard .playing').forEach(b => b.classList.remove('playing'));
+  if (btn) { btn.classList.add('playing'); u.onend = u.onerror = () => btn.classList.remove('playing'); }
+  speechSynthesis.speak(u);
+}
+const ttsBtn = (w) => `<button class="say tts" data-act="tts" data-w="${esc(w)}" title="Play with the computer voice (no recording for this word)" aria-label="Play"></button>`;
 
 async function dictKnown() {
   const lang = vLang();
@@ -144,7 +167,7 @@ function drawWord() {
   $('#dictTitle').textContent = data.word;
   if (!L) {
     const c = data.compound;
-    el.innerHTML = `${back}<div class="wc-top"><div><div class="wc-word">${esc(data.word)}</div><div class="wc-sub">${c ? 'compound word' : data.name ? 'name' : 'not in the dictionary'}</div></div>${knownBtns(form)}</div>
+    el.innerHTML = `${back}<div class="wc-top"><div class="wc-head">${ttsBtn(data.word)}<div><div class="wc-word">${esc(data.word)}</div><div class="wc-sub">${c ? 'compound word' : data.name ? 'name' : 'not in the dictionary'}</div></div></div>${knownBtns(form)}</div>
       ${c ? `<div class="wc-comp">${c.parts.map((p, j) => `${j ? `<span class="wc-plus">${c.link ? `+ <i>${esc(c.link)}</i> +` : '+'}</span>` : ''}<button class="wc-part" data-act="word" data-w="${esc(p.headword)}"><b>${esc(p.headword)}</b><small>${esc(p.gloss_en)}</small>${faLine(p.gloss_fa)}</button>`).join('')}</div>
         <p class="muted">Norwegian writes compounds as one word. This one is not in the dictionary by itself, but its parts are: click a part to see it${c.link ? `; the <b>${esc(c.link)}</b> only links them` : ''}. The meaning usually follows from the last part.</p>`
       : data.name ? `<p>“${esc(data.word)}” looks like a name (written with a capital letter). Names are not in the dictionary.</p>`
@@ -152,7 +175,7 @@ function drawWord() {
     return;
   }
   const lbl = L.form_label;
-  el.innerHTML = `${back}<div class="wc-top"><div class="wc-head">${L.sound ? `<button class="say" data-act="say" title="Play" aria-label="Play"></button>` : ''}
+  el.innerHTML = `${back}<div class="wc-top"><div class="wc-head">${L.sound ? `<button class="say" data-act="say" title="Play the recording" aria-label="Play"></button>` : ttsBtn(data.lemmas.length > 1 || lbl ? data.word : L.headword)}
       <div><div class="wc-word">${L.article ? `<span class="wc-art">${esc(L.article)}</span> ` : ''}${esc(L.headword)}</div><div class="wc-sub">${[L.pron, L.cls_en].filter(Boolean).map(esc).join(' · ')}</div></div></div>${knownBtns(form)}</div>
     ${lbl ? `<div class="wc-form"><b>${esc(data.word)}</b> is the <b>${esc(lbl.label_en || 'a')}</b> form of <b>${esc(L.headword)}</b> <span class="muted">(${esc(lbl.label)})</span></div>`
       : data.key !== L.key ? `<div class="wc-form"><b>${esc(data.word)}</b> → <b>${esc(L.headword)}</b></div>` : ''}
@@ -170,6 +193,7 @@ $('#wcard').addEventListener('click', async e => {
   else if (act === 'back') { D.card = D.back.pop(); drawWord(); }
   else if (act === 'pick') { D.card.i = +b.dataset.i; drawWord(); }
   else if (act === 'word') { openWord(b.dataset.w); }
+  else if (act === 'tts') { dictSpeak(b.dataset.w, b); }
   else if (act === 'say') { const s = d.lemmas[D.card.i].sound; dictPlay(sndUrl(s.f, s.e, s.n), b); }
   else if (act === 'card') {
     vocab.chosen.has(d.key) ? vocab.chosen.delete(d.key) : vocab.chosen.add(d.key);

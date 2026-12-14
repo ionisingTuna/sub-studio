@@ -62,11 +62,19 @@ async function loadSubs() {
     const d = await api('/api/load', { srt_path: srt, audio_path: $('#audioPath').value.trim(),
       srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0) });
     const info = $('#sub2Info');
+    state.has2 = !!(d.second && !d.second.error); state.only2 = false;
     if (d.second && d.second.error) { info.textContent = d.second.error; info.className = 'hint2 warn'; }
     else if (d.second) {
       const miss = d.second.total - d.second.matched, empty = d.cues.filter(c => !(c.text2 || '').trim()).length;
-      info.textContent = `Second subtitle: ${d.second.matched} of ${d.second.total} lines matched` +
-        (miss ? ` · ${miss} had no partner` : '') + (empty ? ` · ${empty} clips without a second line` : '');
+      info.innerHTML = '';
+      info.append(`Subtitle 2: ${d.second.matched} of ${d.second.total} lines paired by time` +
+        (miss ? ` · ${miss} had no partner` : '') + (d.second.shared ? ` · ${d.second.shared} clips share a long line with a neighbour` : ''));
+      if (empty) {
+        const a = document.createElement('button'); a.className = 'link'; a.id = 'only2';
+        a.textContent = `${empty} clips without a second line`; a.title = 'Show only these in the list (click again to show all)';
+        a.onclick = () => { state.only2 = !state.only2; a.classList.toggle('on', state.only2); applyFilter(); if (typeof fvRefresh === 'function') fvRefresh(); };
+        info.append(' · ', a);
+      }
       info.className = 'hint2 ' + (d.second.matched / Math.max(1, d.second.total) > 0.8 ? 'ok' : 'warn');
     } else { info.textContent = ''; info.className = 'hint2'; }
     state.cues = d.cues; state.audioOk = d.audio_ok;
@@ -103,8 +111,7 @@ function renderList() {
     $('.time', row).textContent = `${fmt(c.start)} \u2192 ${fmt(c.end)}  \u00b7  ${((c.end - c.start) / 1000).toFixed(1)}s`;
     $('.txt', row).innerHTML = typeof dictHtml === 'function' ? dictHtml(clean) : esc(clean);
     const clean2 = c.text2 ? cleanText(c.text2) : '';
-    $('.txt2', row).textContent = clean2;
-    if (!clean2) $('.txt2', row).remove();
+    setTxt2(row, clean2);
     $('.pick', row).onclick = (e) => toggle(c.id, e.shiftKey);
     $('.copy', row).onclick = () => copyText(cleanText(c.text));
     $('.edit', row).onclick = () => openEditor(c.id);
@@ -116,6 +123,13 @@ function renderList() {
   list.appendChild(frag);
   applyFilter(); updateCount();
   if (typeof fvRefresh === 'function') fvRefresh();
+}
+// Second line under the subtitle; when Subtitle 2 is loaded, an empty pair is shown so it can be found and fixed.
+function setTxt2(row, clean2) {
+  const el = $('.txt2', row);
+  el.textContent = clean2 || (state.has2 ? 'no second line' : '');
+  el.classList.toggle('none', !clean2);
+  el.hidden = !clean2 && !state.has2;
 }
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); }
@@ -135,10 +149,13 @@ function toggle(id, range) {
   else setSel(id, will);
   state.last = id; updateCount(); updatePreview();
 }
-function updateCount() { $('#count').textContent = `${state.selected.size} / ${state.cues.length} selected`; }
+function updateCount() {
+  $('#count').textContent = `${state.selected.size} / ${state.cues.length} selected`;
+  if (typeof sessTouch === 'function') sessTouch();
+}
 function applyFilter() {
   const q = $('#search').value.trim().toLowerCase();
-  for (const c of state.cues) state.rows[c.id].hidden = q && !state.rows[c.id]._text.includes(q);
+  for (const c of state.cues) state.rows[c.id].hidden = (q && !state.rows[c.id]._text.includes(q)) || (state.only2 && !!cleanText(c.text2 || ''));
 }
 $('#search').addEventListener('input', () => { applyFilter(); if (typeof fvRefresh === 'function') fvRefresh(); });
 $('#selAll').onclick = () => { visibleIds().forEach(id => setSel(id, true)); updateCount(); updatePreview(); };
@@ -232,7 +249,7 @@ function textOptions() {
   return {
     layout: $('#tLayout').value, sep: $('#tSep').value, join: $('#tJoin').value,
     html: $('#tHtml').checked, ass: $('#tAss').checked, brackets: $('#tBrackets').checked,
-    music: $('#tMusic').checked, dash: $('#tDash').checked, dedupe: $('#tDedupe').checked,
+    music: $('#tMusic').checked, dash: $('#tDash').checked, dedupe: $('#tDedupe').checked, times: $('#tTimes').checked,
   };
 }
 const convert = debounce(async () => {
@@ -246,7 +263,7 @@ const convert = debounce(async () => {
     $('#tStats').textContent = `${d.count} subtitles \u00b7 ${words} words \u00b7 ${d.text.length} characters`;
   } catch (e) { toast(e.message); }
 }, 200);
-['tSrt', 'tLayout', 'tSep', 'tJoin', 'tHtml', 'tAss', 'tBrackets', 'tMusic', 'tDash', 'tDedupe'].forEach(id => {
+['tSrt', 'tLayout', 'tSep', 'tJoin', 'tHtml', 'tAss', 'tBrackets', 'tMusic', 'tDash', 'tDedupe', 'tTimes'].forEach(id => {
   $('#' + id).addEventListener('input', convert); $('#' + id).addEventListener('change', convert);
 });
 $('#tCopy').onclick = async () => {
@@ -591,7 +608,7 @@ $('#aOutOpen').onclick = () => {
 };
 
 // restore state from remembered paths
-loadSubs().then(() => renderAnkiList()); convert();
+const appReady = loadSubs().then(() => renderAnkiList()); convert();
 
 // ---------------------------------------------------------------- listening drill MP3
 $('#dMake').onclick = async () => {
@@ -672,13 +689,18 @@ $('#trlCancel').onclick = () => { if (trlJob) api('/api/tr/cancel', { job: trlJo
 $('#ntMake').onclick = async () => {
   if (!state.cues.length) return toast('Load a subtitle file first.');
   if (!state.selected.size) return toast('Select at least one subtitle.');
-  if (!$('#outDir').value.trim()) return toast('Choose an output folder (Files).');
+  const ntDir = $('#ntOutDir').value.trim() || $('#outDir').value.trim();
+  if (!ntDir) return toast('Choose where to save the file (Save to, or the Output folder in Files).');
+  const nm = $('#ntName').value.trim();
+  if (!$('#ntLevel').value && /^(10|[1-9])$/.test(nm) && confirm(`“${nm}” is in the File name box, and no Level is chosen.\n\nUse ${nm} as the Level instead?`)) {
+    $('#ntLevel').value = nm; keep($('#ntLevel')); $('#ntName').value = '';
+  }
   if (!(await ensureSaved())) return;
-  const btn = $('#ntMake'); btn.disabled = true; $('#ntOpen').classList.add('hidden');
+  const btn = $('#ntMake'); btn.disabled = true; $('#ntDone').classList.add('hidden');
   try {
     const { job } = await api('/api/nt/export', {
       ids: state.cues.filter(c => state.selected.has(c.id)).map(c => c.id),
-      srt_path: $('#srtPath').value, audio_path: $('#audioPath').value, out_dir: $('#outDir').value,
+      srt_path: $('#srtPath').value, audio_path: $('#audioPath').value, out_dir: ntDir,
       srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0),
       pre_ms: num('preMs'), post_ms: num('postMs'), audio: $('#ntAudio').checked,
       tags: $('#ntTags').value, level: $('#ntLevel').value, file_name: $('#ntName').value,
@@ -689,12 +711,32 @@ $('#ntMake').onclick = async () => {
       if (!j.finished) { $('#ntStatus').textContent = `Preparing ${j.done} / ${j.total}…`; return setTimeout(poll, 400); }
       btn.disabled = false;
       if (j.output) {
-        $('#ntStatus').textContent = `Done: ${j.output.split(/[\\/]/).pop()} · ${j.count} sentences` + ($('#ntAudio').checked ? `, ${j.audio} clips` : '')
-          + (j.errors.length ? ` · ${j.errors.length} problems` : '') + '. In Norsk Trainer: Import → choose this file.';
+        const lvl = $('#ntLevel').value;
+        $('#ntStatus').textContent = `Done: ${j.count} sentences` + ($('#ntAudio').checked ? `, ${j.audio} clips` : '')
+          + ` · ${lvl ? 'level ' + lvl : 'no level'}` + (j.errors.length ? ` · ${j.errors.length} problems` : '') + '. In Norsk Trainer: Import → choose this file:';
         $('#ntStatus').className = 'hint2 ok';
-        const o = $('#ntOpen'); o.classList.remove('hidden'); o.onclick = () => api('/api/open_folder', { path: j.output.replace(/[\\/][^\\/]*$/, '') }).catch(e => toast(e.message));
+        $('#ntPath').textContent = j.output; $('#ntPath').title = j.output; $('#ntDone').classList.remove('hidden');
+        $('#ntOpen').onclick = () => api('/api/open_folder', { path: j.output, select: true }).catch(e => toast(e.message));
+        $('#ntCopy').onclick = () => copyText(j.output);
       } else { $('#ntStatus').textContent = j.errors.join(' · '); $('#ntStatus').className = 'hint2 warn'; }
     };
     poll();
   } catch (e) { toast(e.message); btn.disabled = false; }
+};
+
+// ---------------------------------------------------------------- cut by the times of another SRT
+$('#retimeGo').onclick = async () => {
+  const ref = $('#refPath').value.trim(), srt = $('#srtPath').value.trim();
+  if (!srt) return toast('Choose Subtitle 1 first (its text is used).');
+  if (!ref) return toast('Choose the SRT whose times you want.');
+  if (!(await ensureSaved())) return;
+  try {
+    const d = await api('/api/retime', { srt_path: srt, ref_path: ref, srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0) });
+    $('#srtPath').value = d.path; keep($('#srtPath'));
+    if (d.path2) { $('#srt2Path').value = d.path2; $('#shift2').value = 0; keep($('#srt2Path')); keep($('#shift2')); }
+    await loadSubs();
+    $('#retimeInfo').textContent = `${d.count} of ${d.ref} time ranges got text` + (d.words ? ' (placed word by word)' : '') +
+      ` → ${d.path.split(/[\\/]/).pop()}` + (d.path2 ? ` + ${d.path2.split(/[\\/]/).pop()}` : '');
+    $('#retimeInfo').className = 'hint2 ' + (d.count / Math.max(1, d.ref) > 0.8 ? 'ok' : 'warn');
+  } catch (e) { toast(e.message); }
 };
