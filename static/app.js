@@ -488,7 +488,8 @@ segInit('aSourceSeg', 'aSource', () => { anki.cur = 0; scanFolder(); });
 segInit('aOrderSeg', 'aOrder');
 segInit('aSideSeg', null, (v) => { anki.side = v; renderAnkiPreview(); });
 const setThemeSeg = segInit('aThemeSeg', null, (v) => { anki.theme = v; renderAnkiPreview(); });
-if (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) { anki.theme = 'dark'; setThemeSeg('dark'); }
+document.addEventListener('themechange', (e) => { anki.theme = e.detail.dark ? 'dark' : 'light'; setThemeSeg(anki.theme); renderAnkiPreview(); });
+if (document.documentElement.dataset.theme === 'dark') { anki.theme = 'dark'; setThemeSeg('dark'); }
 $('#aNewId').onclick = newDeckId;
 if (!/^\d+$/.test($('#aDeckId').value.trim())) newDeckId();
 if (!$('#aOutDir').value.trim() && $('#outDir').value.trim()) $('#aOutDir').value = $('#outDir').value;

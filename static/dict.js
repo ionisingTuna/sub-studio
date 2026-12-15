@@ -160,6 +160,7 @@ function knownBtns(form) {
   return `<div class="wc-status"><button class="btn sm ${k ? 'on' : ''}" data-act="known" title="Words tab: count this word as known">${k ? 'Known ✓' : 'I know it'}</button>
     <button class="btn sm ${c ? 'on' : ''}" data-act="card" title="Words tab: make a card for this word">${c ? 'Card ✓' : '+ Card'}</button></div>`;
 }
+const copyBtn = (w) => `<button class="wc-copy" data-act="copy" data-w="${esc(w)}" title="Copy “${esc(w)}”" aria-label="Copy the word"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>`;
 function drawWord() {
   const el = $('#wcard'); if (!D.card) return;
   const { data, i } = D.card, L = data.lemmas[i], form = data.key;
@@ -167,7 +168,7 @@ function drawWord() {
   $('#dictTitle').textContent = data.word;
   if (!L) {
     const c = data.compound;
-    el.innerHTML = `${back}<div class="wc-top"><div class="wc-head">${ttsBtn(data.word)}<div><div class="wc-word">${esc(data.word)}</div><div class="wc-sub">${c ? 'compound word' : data.name ? 'name' : 'not in the dictionary'}</div></div></div>${knownBtns(form)}</div>
+    el.innerHTML = `${back}<div class="wc-top"><div class="wc-head">${ttsBtn(data.word)}<div><div class="wc-word">${esc(data.word)}${copyBtn(data.word)}</div><div class="wc-sub">${c ? 'compound word' : data.name ? 'name' : 'not in the dictionary'}</div></div></div>${knownBtns(form)}</div>
       ${c ? `<div class="wc-comp">${c.parts.map((p, j) => `${j ? `<span class="wc-plus">${c.link ? `+ <i>${esc(c.link)}</i> +` : '+'}</span>` : ''}<button class="wc-part" data-act="word" data-w="${esc(p.headword)}"><b>${esc(p.headword)}</b><small>${esc(p.gloss_en)}</small>${faLine(p.gloss_fa)}</button>`).join('')}</div>
         <p class="muted">Norwegian writes compounds as one word. This one is not in the dictionary by itself, but its parts are: click a part to see it${c.link ? `; the <b>${esc(c.link)}</b> only links them` : ''}. The meaning usually follows from the last part.</p>`
       : data.name ? `<p>“${esc(data.word)}” looks like a name (written with a capital letter). Names are not in the dictionary.</p>`
@@ -176,7 +177,7 @@ function drawWord() {
   }
   const lbl = L.form_label;
   el.innerHTML = `${back}<div class="wc-top"><div class="wc-head">${L.sound ? `<button class="say" data-act="say" title="Play the recording" aria-label="Play"></button>` : ttsBtn(data.lemmas.length > 1 || lbl ? data.word : L.headword)}
-      <div><div class="wc-word">${L.article ? `<span class="wc-art">${esc(L.article)}</span> ` : ''}${esc(L.headword)}</div><div class="wc-sub">${[L.pron, L.cls_en].filter(Boolean).map(esc).join(' · ')}</div></div></div>${knownBtns(form)}</div>
+      <div><div class="wc-word">${L.article ? `<span class="wc-art">${esc(L.article)}</span> ` : ''}${esc(L.headword)}${copyBtn(L.headword)}</div><div class="wc-sub">${[L.pron, L.cls_en].filter(Boolean).map(esc).join(' · ')}</div></div></div>${knownBtns(form)}</div>
     ${lbl ? `<div class="wc-form"><b>${esc(data.word)}</b> is the <b>${esc(lbl.label_en || 'a')}</b> form of <b>${esc(L.headword)}</b> <span class="muted">(${esc(lbl.label)})</span></div>`
       : data.key !== L.key ? `<div class="wc-form"><b>${esc(data.word)}</b> → <b>${esc(L.headword)}</b></div>` : ''}
     ${data.lemmas.length > 1 ? `<div class="wc-alt"><span class="muted">“${esc(data.word)}” can be:</span>${data.lemmas.map((l, j) => `<button class="chip ${j === i ? 'on' : ''}" data-act="pick" data-i="${j}">${esc(l.headword)} <small>${esc(l.cls_en)}</small></button>`).join('')}</div>` : ''}
@@ -193,6 +194,7 @@ $('#wcard').addEventListener('click', async e => {
   else if (act === 'back') { D.card = D.back.pop(); drawWord(); }
   else if (act === 'pick') { D.card.i = +b.dataset.i; drawWord(); }
   else if (act === 'word') { openWord(b.dataset.w); }
+  else if (act === 'copy') { copyText(b.dataset.w); }
   else if (act === 'tts') { dictSpeak(b.dataset.w, b); }
   else if (act === 'say') { const s = d.lemmas[D.card.i].sound; dictPlay(sndUrl(s.f, s.e, s.n), b); }
   else if (act === 'card') {

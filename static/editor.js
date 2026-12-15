@@ -194,3 +194,4 @@ async function ensureSaved() {          // called before export / Anki / drill
 $('#saveSrt').onclick = () => saveSrt().catch(e => toast(e.message));
 $('#revertSrt').onclick = () => { if (confirm('Drop all unsaved edits?')) { clearDirty(); closeEditor(); loadSubs(); } };
 window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('themechange', () => { if (ed.id !== null) edDraw(); });     // the waveform uses the theme colours

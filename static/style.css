@@ -8,12 +8,10 @@
   --danger: #d6455d; --warn: #c98a12; --radius: 14px; --shadow: 0 1px 2px rgba(20,25,50,.05), 0 6px 20px rgba(20,25,50,.05);
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+html[data-theme="dark"] {
     --bg: #12141c; --card: #1a1d28; --text: #e8eaf3; --muted: #8b93a9; --line: #2a2e3d;
     --accent: #7b7bff; --accent-soft: #262a4a; --accent-text: #10121a; --sel: #20243a;
     --danger: #ff6b81; --warn: #e5b04a; --shadow: none; color-scheme: dark;
-  }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -350,3 +348,14 @@ body.dict-on .dw:hover { background: var(--accent-soft); box-shadow: 0 0 0 2px v
 /* dictionary: computer voice when there is no recording */
 .say.tts { background: transparent; border: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
 .say.tts:hover, .say.tts.playing { background: var(--accent); border-color: var(--accent); }
+.wc-copy { border: 0; background: transparent; color: var(--muted); width: 28px; height: 28px; margin-left: 6px; border-radius: 8px; display: inline-grid; place-items: center; vertical-align: 4px; cursor: pointer; }
+.wc-copy:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* appearance (both designs): icons are for the modern navigation only */
+.tab .ti { display: none; }
+.tabs { margin-inline: auto; }
+html[data-theme="dark"] .gear .moon, html[data-theme="light"] .gear .sun { display: none; }
+.setrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.setrow .seg { min-width: 220px; }
+.mb h4.seth { margin-top: 22px; }
+.theming *, .theming *::before, .theming *::after { transition: none !important; }

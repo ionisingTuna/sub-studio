@@ -46,6 +46,7 @@ A small local app (Python, standard library only) with a browser UI:
 - **Dictionary** (optional, Norwegian) — click any word to see it in the Lexin dictionary saved by
   Anki Card Generator: meanings in English and optionally Persian, examples, word forms with
   recordings (the computer's Norwegian voice when there is no recording), compound words split into parts. Switch it on in **Settings** (the gear at the top).
+- **Two designs** — Modern (minimal) and Classic, each in light, dark or automatic colours: **Settings → Appearance**.
 
 ## Requirements
 

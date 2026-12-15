@@ -62,7 +62,9 @@ Without opening a browser (for previews/tests):
 | `static/dict.js` | Settings modal (gear) and the word popup (loaded last). `#dictOn` / `#dictFa` are `data-persist` switches. `dictHtml(text)` / `dictWrapHtml(html)` wrap words in `<span class="dw">` only when the dictionary is on; one capturing click listener opens `openWord()`. "I know it" / "+ Card" write to the Words tab's known list / chosen words. |
 | `static/session.js` | Session card in Cut Audio: Save / Save as / Open / Recent / Clear. A `.session.json` holds every `[data-persist]` field of the Cut, Words and Anki tabs (+ `ntName`), ticked ids, unsaved cues (with `text2`) when dirty, current cue, `vocab.focus/chosen`. Auto-saves 1.5 s after a change (`sessTouch()`, called from `updateCount`, `markDirty`, `fvGo`); the last session reopens after a reload (waits for `appReady`). |
 | `static/focus.js` | "One by one" view in Cut Audio (toolbar button or double-click a row): current cue large, Previous/Next over the visible (filtered) cues, Play, Select, Auto-play (`#fvAuto`). Keys ← → Space Enter Esc. `renderList`/`setSel`/`markPlaying` call `fvRefresh`/`fvSync`. Edit (button or E) edits both lines in place (`markDirty(true)` when the second line changed). Loaded after `dict.js`. |
-| `static/style.css` | CSS variables; dark theme via `prefers-color-scheme`. |
+| `static/theme.js` | Loaded in `<head>` (no flash). Sets `<html data-ui="modern\|classic" data-theme="light\|dark">` from `ss:ui` (default modern) and `ss:colors` (auto/light/dark; auto follows the system). Fires `themechange` on `document` (used by the Anki preview and the waveform). Also folds the side-panel sections in the modern design (`ss:folds`, key = `tab/heading text`). |
+| `static/style.css` | Base styles = the **Classic** design. CSS variables; dark values under `html[data-theme="dark"]` (never `prefers-color-scheme`). |
+| `static/modern.css` | The **Modern** design: overrides on top of `style.css`, same DOM. `theme.js` sets its `media` to `not all` in Classic, so its rules need no prefix. Its variables also include `--panel`, `--ok`, `--pop`. |
 | `GUIDE.fa.md` | Simple user guide in Persian — update it when user-facing features change. |
 | `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. `known_words.json` and `settings.json` likewise. |
 
@@ -197,4 +199,5 @@ Set `anki.DECKS_FILE` to a temp path in tests so you don't touch the user's `dec
 
 - Keep modules small and single-purpose; no globals except `STATE`, `TOKEN`, `JOBS`.
 - Raise `ApiError` for user-facing validation errors (HTTP 400 with `{error}`).
+- Style changes: check both designs (Modern, Classic) in light and dark; use the CSS variables, no fixed colours.
 - New UI settings: add `data-persist` + a unique `id` so they survive reloads.
