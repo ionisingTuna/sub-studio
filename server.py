@@ -22,6 +22,7 @@ import drill
 import exporter
 import naming
 import nt_export
+import settings
 import srt_parser
 import text_tools
 import transcribe
@@ -411,6 +412,26 @@ def api_save_text(b):
 SESSION_EXT = ".json"
 
 
+LOOK = {"ui": ("modern", "classic"), "colors": ("auto", "light", "dark")}
+
+
+def saved_look() -> str:
+    """The chosen design and colours as "modern,dark" ("" = never chosen), put into the page."""
+    v = settings.get("look")
+    v = v if isinstance(v, dict) else {}
+    return "%s,%s" % (v["ui"], v["colors"]) if all(v.get(k) in ok for k, ok in LOOK.items()) else ""
+
+
+def api_look(b):
+    """Remember the design here too: the browser keeps its copy per port, and the port can change."""
+    v = {k: b.get(k) for k in LOOK}
+    if any(v[k] not in ok for k, ok in LOOK.items()):
+        raise ApiError("Unknown design.")
+    if settings.get("look") != v:
+        settings.put("look", v)
+    return v
+
+
 def _session_path(b) -> Path:
     p = Path((b.get("path") or "").strip())
     if not str(p) or p.suffix.lower() != SESSION_EXT:
@@ -518,6 +539,7 @@ ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name":
           "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill,
           "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word, "/api/nt/export": api_nt_export,
           "/api/retime": api_retime, "/api/save_text": api_save_text,
+          "/api/look": api_look,
           "/api/session/save": api_session_save, "/api/session/load": api_session_load}
 
 
@@ -555,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
                        "<p>Put <b>index.html, style.css, app.js</b> in a folder named <b>static</b> "
                        "next to main.py (or directly next to main.py).</p>" % page)
                 return self._send(500, msg, "text/html; charset=utf-8")
-            html = page.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+            html = page.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN).replace("__LOOK__", saved_look())
             return self._send(200, html, "text/html; charset=utf-8")
         if u.path.startswith("/static/"):
             f = STATIC / Path(u.path).name

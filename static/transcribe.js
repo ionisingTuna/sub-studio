@@ -209,7 +209,9 @@ function trFinished(j) {
     box.appendChild(s);
   }
 }
+// New material = a new, empty session: nothing of the previous one stays, and its file is not touched.
 async function trUse(media, srt, target) {
+  if (!sessNew()) return;
   const set = (id, v) => { $('#' + id).value = v; trStore.set(id, v); };
   set('audioPath', media); set('srtPath', srt);
   if (!$('#outDir').value.trim()) set('outDir', dirName(media));
@@ -220,6 +222,7 @@ async function trUse(media, srt, target) {
 
 async function trUseSecond(srt) {
   $('#srt2Path').value = srt; trStore.set('srt2Path', srt);
+  sessTouch();
   if (!$('#srtPath').value.trim()) return toast('Second subtitle set. Choose the first subtitle in Cut Audio.', 'ok'), $('.tab[data-tab="cut"]').click();
   await loadSubs(); $('.tab[data-tab="cut"]').click();
 }

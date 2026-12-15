@@ -1,6 +1,8 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const state = { cues: [], selected: new Set(), rows: {}, last: null, audioOk: false, playing: null, stopAt: 0 };
+// state.loaded = the file fields as they were when the list was loaded (what is really on screen)
+const FILE_FIELDS = ['audioPath', 'srtPath', 'srt2Path', 'shift2'];
+const state = { loaded: {}, loadSeq: 0, cues: [], selected: new Set(), rows: {}, last: null, audioOk: false, playing: null, stopAt: 0 };
 
 // ---------------------------------------------------------------- helpers
 function toast(msg, kind = 'error') {
@@ -51,16 +53,27 @@ $$('[data-browse]').forEach(b => b.onclick = async () => {
 });
 
 // ---------------------------------------------------------------- tab 1: subtitles list
+const fileFields = () => Object.fromEntries(FILE_FIELDS.map(id => [id, $('#' + id).value.trim()]));
+function emptyList() {
+  state.cues = []; state.selected = new Set(); state.has2 = false; state.only2 = false;
+  renderList();
+  $('#list').innerHTML = '<div class="empty">Choose an SRT file to see its subtitles here.<br><small>Tip: Shift+click selects a range.</small></div>';
+}
 async function loadSubs() {
-  const srt = $('#srtPath').value.trim();
-  if (!srt) return;
+  const srt = $('#srtPath').value.trim(), seq = ++state.loadSeq;
   if (state.dirty) {
-    if (!confirm('Discard your unsaved subtitle edits?')) return;
+    if (!confirm('Discard your unsaved subtitle edits?')) {       // keep what is loaded, and show its files again
+      FILE_FIELDS.forEach(id => { if (id in state.loaded) { $('#' + id).value = state.loaded[id]; keep($('#' + id)); } });
+      return;
+    }
     clearDirty(); closeEditor();
   }
+  const files = fileFields();
+  if (!srt) { state.loaded = files; if (state.cues.length) emptyList(); else updateCount(); return; }
   try {
     const d = await api('/api/load', { srt_path: srt, audio_path: $('#audioPath').value.trim(),
       srt2_path: $('#srt2Path').value.trim(), shift2: (parseInt($('#shift2').value) || 0) });
+    if (seq !== state.loadSeq) return;                            // something else was loaded meanwhile
     const info = $('#sub2Info');
     state.has2 = !!(d.second && !d.second.error); state.only2 = false;
     if (d.second && d.second.error) { info.textContent = d.second.error; info.className = 'hint2 warn'; }
@@ -77,17 +90,22 @@ async function loadSubs() {
       }
       info.className = 'hint2 ' + (d.second.matched / Math.max(1, d.second.total) > 0.8 ? 'ok' : 'warn');
     } else { info.textContent = ''; info.className = 'hint2'; }
-    state.cues = d.cues; state.audioOk = d.audio_ok;
-    state.selected = new Set(d.cues.map(c => c.id)); state.last = null;
+    const same = state.loaded.srtPath === srt && state.cues.length === d.cues.length;     // e.g. only the shift changed: keep the ticks
+    if (!same) state.selected = new Set(d.cues.map(c => c.id));
+    state.cues = d.cues; state.audioOk = d.audio_ok; state.last = null; state.loaded = files;
     const p = $('#player');
     p.pause(); state.playing = null;
     if (d.audio_ok) p.src = '/audio?t=' + TOKEN + '&v=' + Date.now(); else p.removeAttribute('src');
     renderList(); updatePreview();
     if (typeof vRender === 'function') vRender();
     if (!d.ffmpeg) toast('ffmpeg was not found - audio clips cannot be created until it is installed.', 'warn');
-  } catch (e) { toast(e.message); }
+  } catch (e) {
+    if (seq !== state.loadSeq) return;
+    state.loaded = files; emptyList();                            // never show the old list under the new file name
+    toast(e.message);
+  }
 }
-['srtPath', 'audioPath', 'srt2Path', 'shift2'].forEach(id => $('#' + id).addEventListener('change', loadSubs));
+FILE_FIELDS.forEach(id => $('#' + id).addEventListener('change', loadSubs));
 $('#swapSubs').onclick = () => {
   const a = $('#srtPath'), b = $('#srt2Path');
   if (!b.value.trim()) return toast('Choose a second subtitle first.');
@@ -608,7 +626,13 @@ $('#aOutOpen').onclick = () => {
   api('/api/open_folder', { path: p }).catch(e => toast(e.message));
 };
 
-// restore state from remembered paths
+// A reload continues with the same files. Opening the app anew starts empty; session.js offers "Continue".
+const freshStart = (() => { try { const f = !sessionStorage.getItem('ss:open'); sessionStorage.setItem('ss:open', '1'); return f; } catch (e) { return false; } })();
+if (freshStart) {
+  const last = fileFields();
+  if (last.audioPath || last.srtPath) try { localStorage.setItem('ss:lastFiles', JSON.stringify(last)); } catch (e) {}
+  [...FILE_FIELDS, 'refPath'].forEach(id => { $('#' + id).value = id === 'shift2' ? '0' : ''; keep($('#' + id)); });
+}
 const appReady = loadSubs().then(() => renderAnkiList()); convert();
 
 // ---------------------------------------------------------------- listening drill MP3
@@ -661,6 +685,7 @@ $('#trlBox').addEventListener('toggle', () => { if ($('#trlBox').open) trlInit()
 $('#trlGo').onclick = async () => {
   if (!$('#srtPath').value.trim()) return toast('Choose the first subtitle first.');
   if (!(await ensureSaved())) return;
+  const forSrt = $('#srtPath').value.trim();
   const py = $('#trPython') ? $('#trPython').value : '';
   try {
     const { job } = await api('/api/tr/translate', { srt_path: $('#srtPath').value.trim(), src: $('#trlSrc').value, tgt: $('#trlTgt').value,
@@ -677,6 +702,7 @@ $('#trlGo').onclick = async () => {
       $('#trlGo').disabled = false; $('#trlCancel').classList.add('hidden'); trlJob = null;
       if (j.srt) {
         $('#trlStatus').textContent = `Done: ${j.count} lines → ${j.srt.split(/[\\/]/).pop()}`; $('#trlStatus').className = 'hint2 ok';
+        if ($('#srtPath').value.trim() !== forSrt) return toast('Translation ready: ' + j.srt + '. Another file is open now, so it was not added here.', 'ok');
         $('#srt2Path').value = j.srt; keep($('#srt2Path')); $('#shift2').value = 0; keep($('#shift2'));
         loadSubs();
       } else { $('#trlStatus').textContent = j.errors.join(' · '); $('#trlStatus').className = 'hint2 warn'; }

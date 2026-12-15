@@ -359,3 +359,13 @@ html[data-theme="dark"] .gear .moon, html[data-theme="light"] .gear .sun { displ
 .setrow .seg { min-width: 220px; }
 .mb h4.seth { margin-top: 22px; }
 .theming *, .theming *::before, .theming *::after { transition: none !important; }
+
+/* what is loaded and where it is saved (Cut Audio, Words, Anki Deck) */
+.sessbar { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 7px 14px; min-height: 44px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 12.5px; }
+.sb-name { font-weight: 600; font-size: 13.5px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-state { color: var(--muted); white-space: nowrap; } .sb-state.warn { color: var(--warn); font-weight: 600; } .sb-state.ok { color: var(--ok, #1f8a50); }
+.sb-files { display: flex; gap: 4px 14px; flex: 1; min-width: 0; color: var(--muted); }
+.sb-file { min-width: 0; flex: 0 1 auto; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-file i { font-style: normal; opacity: .8; margin-right: 5px; } .sb-file bdi { color: var(--text); }
+.sessbar .btn { margin-left: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: block; }
+@media (max-width: 700px) { .sb-files { flex-basis: 100%; flex-wrap: wrap; } }

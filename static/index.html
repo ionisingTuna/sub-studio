@@ -7,8 +7,8 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/modern.css" id="modernCss">
+<script>window.TOKEN = "__TOKEN__"; window.LOOK = "__LOOK__";</script>
 <script src="/static/theme.js"></script>
-<script>window.TOKEN = "__TOKEN__";</script>
 </head>
 <body>
 <header class="top">
@@ -141,14 +141,14 @@
   <div class="layout">
     <aside class="side">
       <div class="card session">
-        <h2>Session <span class="sessname" id="sessName" title="Everything you load, tick, edit and set here can be saved to one file and opened again later">not saved</span></h2>
+        <h2>Session <span class="sessname" id="sessName">nothing loaded</span></h2>
         <div class="btnrow">
+          <button class="btn sm" id="sessClear" title="Start empty with new files (no files are deleted, saved sessions stay as they are)">New</button>
           <button class="btn sm primary" id="sessSave" title="Save the session (Ctrl+S)">Save</button>
           <button class="btn sm" id="sessSaveAs" title="Save the session to a new file">Save as&hellip;</button>
           <button class="btn sm" id="sessOpen" title="Open a saved session">Open&hellip;</button>
-          <span class="spacer"></span>
-          <button class="btn sm danger" id="sessClear" title="Start over: remove the loaded files, ticks and edits (no files are deleted)">Clear</button>
         </div>
+        <div class="hint" id="sessWhere" dir="auto"></div>
         <select id="sessRecent" class="mt8" title="Open a recent session"><option value="">Recent sessions&hellip;</option></select>
         <label class="check mt"><input type="checkbox" id="sessAuto" data-persist checked> Save changes to the session file automatically</label>
       </div>
@@ -281,6 +281,7 @@
     </aside>
 
     <section class="listpane card">
+      <div class="sessbar" role="status"></div>
       <div class="toolbar">
         <input id="search" type="search" placeholder="Filter subtitles&hellip;">
         <div class="btngroup">
@@ -416,6 +417,7 @@
       </div>
     </aside>
     <section class="listpane card">
+      <div class="sessbar"></div>
       <div class="toolbar">
         <div class="seg" id="vViewSeg"><button data-v="words" class="on">Words</button><button data-v="iplus">i+1 sentences</button></div>
         <input id="vSearch" type="search" placeholder="Filter&hellip;">
@@ -487,6 +489,7 @@
     </aside>
 
     <section class="listpane card">
+      <div class="sessbar"></div>
       <div class="toolbar">
         <div class="seg sm" id="aSideSeg"><button data-v="front" class="on">Front</button><button data-v="back">Back</button></div>
         <div class="seg sm" id="aThemeSeg"><button data-v="light" class="on">Light</button><button data-v="dark">Dark</button></div>

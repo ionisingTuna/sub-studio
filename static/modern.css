@@ -110,6 +110,7 @@ label code, .note code { background: var(--bg); color: var(--text); padding: 1px
 .hint.ok, .hint2.ok { color: var(--ok); } .hint2.warn, .dirty { color: var(--warn); }
 
 /* ---------------------------------------------------------------- work area */
+.sessbar { padding: 6px 24px; background: var(--panel); }
 .listpane, .outpane { background: var(--card); border: 0; border-radius: 0; min-width: 0; }
 .toolbar { padding: 14px 24px; gap: 8px; border-color: var(--line); }
 .toolbar input[type=search] { max-width: 300px; background-color: var(--bg); border-color: transparent; }
