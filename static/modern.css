@@ -1,17 +1,17 @@
 /* The modern design. Loaded after style.css and switched off (media="not all") in the Classic design, see theme.js.
    App frame: navigation rail | settings panel | work area. Neutral surfaces, ink buttons, one green accent
-   that only means "selected / playing / on". */
+   that only means "selected / playing / on". Colours stay soft on purpose: no pure white, no near-black, low saturation. */
 :root {
-  --card: #ffffff; --panel: #fafafa; --bg: #f2f3f3; --text: #17191a; --muted: #666b6e; --line: #e5e7e7;
-  --accent: #13795b; --accent-soft: #e2f1eb; --accent-text: #ffffff; --sel: #f0f7f4;
-  --danger: #c2334a; --warn: #8f5f00; --ok: #13795b; --radius: 12px; --shadow: none;
+  --card: #f7f8f7; --panel: #f0f2f1; --bg: #e7eae8; --text: #2c3331; --muted: #5b6361; --line: #dce0de; --ink: #3a4643;
+  --accent: #2f6b56; --accent-soft: #dae7e1; --accent-text: #f7f8f7; --sel: #eaf0ed;
+  --danger: #a8404f; --warn: #7d5a1a; --ok: #2f6b56; --radius: 12px; --shadow: none;
   --pop: 0 1px 2px rgba(15,20,20,.06), 0 16px 48px rgba(15,20,20,.16);
   --num: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 html[data-theme="dark"] {
-  --card: #141617; --panel: #191b1c; --bg: #222526; --text: #e9ebeb; --muted: #9aa0a2; --line: #2a2e2f;
-  --accent: #63c9a1; --accent-soft: #1d3029; --accent-text: #0c1c16; --sel: #1a2421;
-  --danger: #ff8093; --warn: #e3b25a; --ok: #63c9a1; --shadow: none;
+  --card: #1e2122; --panel: #232728; --bg: #2c3132; --text: #d2d7d5; --muted: #98a09e; --line: #33393a; --ink: #c3cac7;
+  --accent: #8abfa8; --accent-soft: #2c3d37; --accent-text: #17211d; --sel: #26302d;
+  --danger: #e08f9a; --warn: #d1ae71; --ok: #8abfa8; --shadow: none;
   --pop: 0 0 0 1px #2f3435, 0 20px 60px rgba(0,0,0,.55);
 }
 
@@ -19,7 +19,7 @@ html[data-theme="dark"] {
 body { flex-direction: row; background: var(--card); font: 14px/1.5 "SA Persian", "Segoe UI Variable Text", "Segoe UI", -apple-system, Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 .top { flex: none; width: 84px; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 16px 8px 12px; background: var(--panel); border: 0; border-right: 1px solid var(--line); }
 .brand > div { display: none; }
-.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--text); color: var(--card); font-size: 11px; letter-spacing: 0; margin-bottom: 16px; }
+.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--ink); color: var(--card); font-size: 11px; letter-spacing: 0; margin-bottom: 16px; }
 .tabs { flex-direction: column; align-items: stretch; width: 100%; background: none; padding: 0; gap: 4px; margin: 0 0 auto; }
 .tab { display: grid; justify-items: center; gap: 4px; padding: 9px 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 500; line-height: 1.2; }
 .tab .ti { display: block; width: 20px; height: 20px; }
@@ -83,8 +83,8 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-o
 .btn:hover { background: var(--bg); border-color: var(--line); color: var(--text); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn.sm { min-height: 30px; padding: 4px 10px; }
-.btn.primary { background: var(--text); border-color: var(--text); color: var(--card); }
-.btn.primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--card)); color: var(--card); filter: none; box-shadow: none; }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.btn.primary:hover { background: color-mix(in srgb, var(--ink) 88%, var(--card)); color: var(--card); filter: none; box-shadow: none; }
 .side .btn.primary { background: var(--card); color: var(--text); border-color: var(--line); }     /* one filled button per screen: the toolbar's */
 .side .btn.primary:hover { background: var(--bg); color: var(--text); }
 .btn.danger { color: var(--danger); } .btn.danger:hover { color: var(--danger); border-color: var(--danger); }
@@ -95,7 +95,7 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-o
 .seg button { border-radius: 7px; font-weight: 500; font-size: 13px; padding: 5px 9px; }
 .seg button:hover:not(.on) { color: var(--text); }
 .seg button.on { color: var(--text); background: var(--card); box-shadow: 0 1px 2px rgba(15,20,20,.12); }
-html[data-theme="dark"] .seg button.on { background: #34393a; box-shadow: none; }
+html[data-theme="dark"] .seg button.on { background: #3d4445; box-shadow: none; }
 .chip { font: 12px/1.4 var(--num); background: none; color: var(--muted); border-radius: 7px; padding: 3px 8px; }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 .chip.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
@@ -138,9 +138,8 @@ label code, .note code { background: var(--bg); color: var(--text); padding: 1px
 .row .txt2, .arow .txt2 { border: 0; padding: 0; margin-top: 2px; font-size: 14px; max-width: 620px; }
 .row .txt2.none, .arow .txt2.none { color: var(--warn); opacity: 1; font-style: normal; font-size: 12px; }
 .row.on { background: none; }
-.row:not(.on) .txt, .row:not(.on) .txt2 { color: color-mix(in srgb, var(--muted) 82%, var(--card)); }
+.row:not(.on) .txt, .row:not(.on) .txt2 { color: color-mix(in srgb, var(--muted) 92%, var(--card)); }
 .row:hover, .arow:hover, .vrow:hover, .vsent:hover { background: var(--panel); }
-html[data-theme="dark"] :is(.row, .arow, .vrow, .vsent):hover { background: #191c1d; }
 .row.cur, .row.editing { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .row .acts { gap: 2px; padding: 12px 0; }
 .mini { border: 0; background: none; border-radius: 7px; padding: 5px 9px; font: 500 12.5px var(--num); opacity: 0; transition: opacity .12s; }
