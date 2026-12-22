@@ -1,5 +1,5 @@
 // Dictionary: click a word to see it in the Lexin dictionary (Norwegian; English + optional Persian).
-// Switched on/off in Settings (#dictOn). Word card ported from norsk-trainer (js/words.js).
+// Switched on/off in Settings (#dictOn). Word card ported from sentence-lab (js/words.js).
 // Uses helpers from app.js / vocab.js: $, $$, api, toast, esc, cleanText, renderList, vocab, vRender, vLang.
 'use strict';
 const D = { card: null, back: [], known: null, knownLang: null, audio: new Audio() };

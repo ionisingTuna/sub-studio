@@ -1,10 +1,7 @@
 // ---------------------------------------------------------------- tab 0: Transcribe (yt-dlp + faster-whisper)
 // Uses helpers from app.js: $, $$, api, toast, segInit, esc, loadSubs, updatePreview.
 const tr = { status: null, job: null, polling: false, finishedJob: null };
-const trStore = {
-  get: (k, d) => { try { const v = localStorage.getItem('ss:' + k); return v === null ? d : v; } catch (e) { return d; } },
-  set: (k, v) => { try { localStorage.setItem('ss:' + k, v); } catch (e) {} },
-};
+const trStore = { get: ssGet, set: ssPut };      // store.js
 const fmtSec = (s) => {
   s = Math.max(0, Math.round(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
@@ -172,7 +169,7 @@ function trFinished(j) {
   if (!j.media && !j.srt) return;
   if (j.srt) {
     toast(`Subtitles ready: ${j.count || ''} lines.`, 'ok');
-    trAddRecent({ media: j.media, srt: j.srt, lang: j.language, count: j.count || 0, when: new Date().toISOString().slice(0, 16).replace('T', ' ') });
+    trAddRecent({ media: j.media, srt: j.srt, lang: j.language, count: j.count || 0, when: nowText() });
   } else if (j.media) toast('Downloaded.', 'ok');
   const box = $('#trResult'); box.innerHTML = ''; box.classList.remove('hidden');
   const files = document.createElement('div'); files.className = 'rfiles';

@@ -10,10 +10,7 @@
 'use strict';
 const sess = { path: '', loading: false, timer: null, savedAt: '', changed: false, saving: false, srtNew: false, gen: 0, busy: Promise.resolve() };
 const SESS_TABS = ['#tab-cut', '#tab-vocab', '#tab-anki'];
-const sessStore = {
-  get: (k, d) => { try { const v = localStorage.getItem('ss:' + k); return v === null ? d : v; } catch (e) { return d; } },
-  set: (k, v) => { try { localStorage.setItem('ss:' + k, v); } catch (e) {} },
-};
+const sessStore = { get: ssGet, set: ssPut };    // store.js
 const sessFields = () => SESS_TABS.flatMap(t => $$(t + ' [data-persist], ' + t + ' #ntName'))
   .filter(el => el.id && el.id !== 'sessAuto');
 
@@ -41,7 +38,7 @@ const sessAuto = () => $('#sessAuto').checked;
 const sessHasFiles = () => !!(state.loaded.audioPath || state.loaded.srtPath || state.cues.length);
 // The subtitle file could not be read: the list is empty, so saving would wipe the ticks in the session file.
 const sessBroken = () => !!$('#srtPath').value.trim() && !state.cues.length;
-function sessSetPath(p) {              // '' = not saved yet. This tab remembers it for a reload, localStorage for the next start.
+function sessSetPath(p) {              // '' = not saved yet. This tab remembers it for a reload, the store for the next start.
   sess.path = p; sess.gen++;
   if (!p) sess.savedAt = '';
   try { sessionStorage.setItem('ss:sessPath', p); } catch (e) {}
@@ -70,6 +67,7 @@ function sessRender() {
   const w = $('#sessWhere');
   w.textContent = sess.path ? (sessAuto() ? 'Writing to ' : 'Save writes to ') + sess.path : has ? 'New session. Save asks where to write it.' : 'Nothing is loaded and nothing is being written.';
   $$('.sessbar').forEach(bar => {
+    const cut = !!bar.closest('#tab-cut');
     bar.innerHTML = '';
     bar.append(mk('b', 'sb-name', sess.path ? sessTitle(sess.path) : has ? 'New session' : 'Nothing loaded', sess.path || ''));
     if (has) bar.append(mk('span', 'sb-state ' + kind, text, sess.path));
@@ -83,12 +81,17 @@ function sessRender() {
       bar.append(f);
     }
     if (has && !sessBroken() && (!sess.path || (sess.changed && !sessAuto()))) { const b = mk('button', 'btn sm', 'Save'); b.onclick = sessSave; bar.append(b); }
+    if (has && cut) {
+      const n = mk('button', 'btn sm quiet', 'New', 'Start empty with other files (nothing is deleted)'), o = mk('button', 'btn sm quiet', 'Open…', 'Open a saved session');
+      n.onclick = () => sessNew(true); o.onclick = sessOpen; bar.append(n, o);
+    }
     if (last) { const b = mk('button', 'btn sm', 'Continue: ' + last.name, last.path || last.files.srtPath); b.onclick = () => sessContinue(last); bar.append(b); }
   });
+  if (typeof uiSync === 'function') uiSync();
 }
 const sessRecent = () => { try { return JSON.parse(sessStore.get('sessRecent', '[]')) || []; } catch (e) { return []; } };
 function sessAddRecent(path) {
-  const list = [{ path, when: new Date().toISOString().slice(0, 16).replace('T', ' ') }, ...sessRecent().filter(x => x.path !== path)].slice(0, 12);
+  const list = [{ path, when: nowText() }, ...sessRecent().filter(x => x.path !== path)].slice(0, 12);
   sessStore.set('sessRecent', JSON.stringify(list)); sessFillRecent();
 }
 function sessFillRecent() {
@@ -150,6 +153,7 @@ function sessTouch() {
 // Before something else replaces the current work. Writes the last changes to its own session file, or asks.
 // override = field values from before the change. false = the user wants to stay.
 function sessLeave(ask, override) {
+  if (typeof fvCommit === 'function') fvCommit();        // text still being typed in One by one
   if (sess.path && sessAuto()) {
     if (sess.changed && !sessBroken()) sessWrite(sess.path, true, override).catch(e => toast('Session not saved: ' + e.message));
     return true;
@@ -244,7 +248,7 @@ function sessNew(ask) {
     ['audioPath', 'srtPath', 'srt2Path', 'refPath', 'ntName'].forEach(id => sessSetField(id, ''));
     sessSetField('shift2', '0'); sessStore.set('lastFiles', 'null');
     $('#search').value = ''; state.audioOk = false; state.loaded = {};
-    const p = $('#player'); p.pause(); p.removeAttribute('src'); state.playing = null;
+    const p = $('#player'); p.pause(); p.removeAttribute('src'); state.playing = null; state.waiting = false;
     emptyList();
     ['sub2Info', 'retimeInfo', 'ntStatus', 'dStatus'].forEach(id => { $('#' + id).textContent = ''; $('#' + id).className = 'hint2'; });
     $('#ntDone').classList.add('hidden'); $('#dOpen').classList.add('hidden'); $('#progress').classList.add('hidden');
@@ -282,7 +286,7 @@ $('#sessClear').onclick = () => sessNew(true);
 $('#sessAuto').addEventListener('change', () => { if (sess.changed) sessTouch(); else sessRender(); });
 $('#sessRecent').onchange = () => { const p = $('#sessRecent').value; $('#sessRecent').value = ''; sessOpenPath(p); };
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's' && $('#tab-cut').classList.contains('active')) { e.preventDefault(); sessSave(); }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyS' || e.key.toLowerCase() === 's') && $('#tab-cut').classList.contains('active')) { e.preventDefault(); sessSave(); }
 });
 // settings of these tabs changed -> auto-save
 SESS_TABS.forEach(t => $(t).addEventListener('change', e => { if (e.target.closest('[data-persist], #ntName') && e.target.id !== 'sessAuto') sessTouch(); }));

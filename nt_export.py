@@ -1,9 +1,10 @@
-"""Export for Norsk Trainer (the sentence-practice app, repo norsk-trainer).
+"""Export for Sentence Lab (the sentence-practice app, repo sentence-lab; until version 2.0 it was called Norsk Trainer).
 
-With audio: one `<name>.norsk.zip` = `sentences.csv` (Norwegian, English, Tags, Level, Audio) + `audio/NNN.mp3`.
-Norsk Trainer's Import page reads that package and keeps each clip as the sentence's real recording
-(used instead of its computer voice). Without audio: just `<name>.norsk.csv` with the first four columns.
-The second subtitle (translation) goes into the English column - Norsk Trainer has one translation field.
+With audio: one `<name>.lab.zip` = `sentences.csv` (Sentence, Translation, Tags, Level, Audio) + `audio/NNN.mp3`.
+Sentence Lab's Import page reads that package and keeps each clip as the sentence's real recording
+(used instead of its computer voice). Without audio: just `<name>.lab.csv` with the first four columns.
+The second subtitle goes into the Translation column. The languages are not in the file: they belong to the database
+it is imported into. Older versions wrote `.norsk.zip` with the columns Norwegian, English; Sentence Lab reads both.
 """
 from __future__ import annotations
 
@@ -52,7 +53,7 @@ def _run(job: dict, p: dict) -> None:
     out_dir = Path(p["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     with_audio = bool(p.get("audio"))
-    ext = ".norsk.zip" if with_audio else ".norsk.csv"
+    ext = ".lab.zip" if with_audio else ".lab.csv"
     base = naming.clean(p.get("file_name") or Path(p["audio_path"]).stem)[:80] or "sentences"
     stem = naming.unique_stem(out_dir, base, [ext], False)
     out, part = out_dir / (stem + ext), out_dir / (stem + ext + ".part")
@@ -60,13 +61,13 @@ def _run(job: dict, p: dict) -> None:
     job["total"] = len(chosen)
 
     rows, seen = [], set()
-    head = ["Norwegian", "English", "Tags", "Level"] + (["Audio"] if with_audio else [])
+    head = ["Sentence", "Translation", "Tags", "Level"] + (["Audio"] if with_audio else [])
     with tempfile.TemporaryDirectory() as tmp:
         clips = []
         for n, c in enumerate(chosen, 1):
             job["done"] = n
             text = _one_line(c.text)
-            if not text or text in seen:            # Norsk Trainer keys sentences by their text
+            if not text or text in seen:            # Sentence Lab keys sentences by their text
                 continue
             seen.add(text)
             tr = _one_line(second[c.id]) if c.id < len(second) else ""

@@ -972,7 +972,8 @@ def _collect_from_folder(job, p, tmp: Path) -> list:
                     if audio.suffix.lower() in VIDEO_EXTS:
                         raise RuntimeError("ffmpeg is needed to take the audio out of this video file")
                 else:
-                    dst = tmp / f"{seq:05d}_{re.sub(r'[^\w.-]+', '_', audio.stem)[:80]}.mp3"
+                    safe = re.sub(r"[^\w.-]+", "_", audio.stem)[:80]      # outside the f-string: Python < 3.12
+                    dst = tmp / f"{seq:05d}_{safe}.mp3"
                     audio_tools.to_mp3(str(audio), dst)
                     audio = dst
             wf = Path(p["folder"]) / (Path(it["name"]).stem + ".words.json")

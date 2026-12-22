@@ -63,14 +63,16 @@ def peaks(src: str, start_ms: int, end_ms: int, buckets: int = 600) -> list:
     r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-ss", f"{start_ms / 1000:.3f}", "-i", src,
                         "-t", f"{dur:.3f}", "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, **kw)
     if r.returncode != 0:
-        raise RuntimeError((r.stderr or b"ffmpeg failed").decode("utf-8", "replace").strip().splitlines()[-1])
+        raise RuntimeError((r.stderr.decode("utf-8", "replace").strip() or "ffmpeg failed").splitlines()[-1])
     a = array("h")
     a.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
     if sys.byteorder == "big":
         a.byteswap()
-    n = len(a)
-    if not n:
+    if not len(a):
         return [0.0] * buckets
+    n = int(dur * 8000)                  # past the end of the file there are fewer samples: keep the time scale
+    if len(a) < n:
+        a.extend([0] * (n - len(a)))
     step = n / buckets
     out = []
     for i in range(buckets):

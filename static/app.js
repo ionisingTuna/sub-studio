@@ -11,8 +11,23 @@ function toast(msg, kind = 'error') {
   $('#toasts').appendChild(t);
   setTimeout(() => t.remove(), kind === 'error' ? 6000 : 4000);
 }
+const APP_GONE = 'Subtitle Studio is not running any more. Start it again, then reload this page.';
+// State of a background job. When the app stops answering, the job counts as failed (so buttons work again).
+async function jobState(job) {
+  for (let n = 0; n < 4; n++) {
+    try {
+      const r = await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } });
+      if (r.ok) return await r.json();
+      break;
+    } catch (e) { await new Promise(go => setTimeout(go, 700)); }
+  }
+  return { finished: true, done: 0, total: 0, errors: [APP_GONE], files: [], lines: [], log: [], output: '', html: '', stage: 'Failed', cancelled: false };
+}
 async function api(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN }, body: JSON.stringify(body || {}) });
+  let r;
+  try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN }, body: JSON.stringify(body || {}) }); }
+  catch (e) { throw new Error(APP_GONE); }
+  if (r.status === 403) throw new Error('The app was restarted. Reload this page (F5).');
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || 'Request failed');
   return d;
@@ -22,21 +37,17 @@ function fmt(ms) {
   const h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000), s = Math.floor(ms % 60000 / 1000);
   return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms % 1000, 3)}`;
 }
+const nowText = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };      // local time
 const cleanText = (t) => t.replace(/<[^>]+>/g, '').replace(/\{\\[^}]*\}/g, '').trim();
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const num = (id) => Math.max(0, parseInt($('#' + id).value) || 0);
 
 // ---------------------------------------------------------------- persistence
-const keep = (el) => { try { localStorage.setItem('ss:' + el.id, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch (e) {} };
+const keep = (el) => ssPut(el.id, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value);      // store.js
 $$('[data-persist]').forEach(el => {
-  const k = 'ss:' + el.id;
-  try {
-    const v = localStorage.getItem(k);
-    if (v !== null) { if (el.type === 'checkbox') el.checked = v === '1'; else el.value = v; }
-  } catch (e) {}
-  el.addEventListener('change', () => {
-    try { localStorage.setItem(k, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch (e) {}
-  });
+  const v = ssGet(el.id, null);
+  if (v !== null) { if (el.type === 'checkbox') el.checked = v === '1'; else el.value = v; }
+  el.addEventListener('change', () => keep(el));
 });
 
 // ---------------------------------------------------------------- tabs / browse
@@ -44,22 +55,28 @@ $$('.tab').forEach(b => b.onclick = () => {
   $$('.tab').forEach(x => x.classList.toggle('active', x === b));
   $$('.tabpane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
 });
-$$('[data-browse]').forEach(b => b.onclick = async () => {
-  const t = $('#' + b.dataset.target);
+// Native file / folder dialog for a field. An empty field opens the folder used last for this kind of file.
+async function pickPath(kind, id) {
+  const t = $('#' + id);
   try {
-    const d = await api('/api/browse', { kind: b.dataset.browse, initial: t.value });
-    if (d.path) { t.value = d.path; t.dispatchEvent(new Event('change')); }
-  } catch (e) { toast(e.message); }
-});
+    const d = await api('/api/browse', { kind, initial: t.value.trim() || ssGet('dir-' + kind, '') });
+    if (!d.path) return '';
+    ssPut('dir-' + kind, kind === 'folder' ? d.path : d.path.replace(/[^\\/]*$/, ''));
+    t.value = d.path; t.dispatchEvent(new Event('change', { bubbles: true }));
+    return d.path;
+  } catch (e) { toast(e.message); return ''; }
+}
+$$('[data-browse]').forEach(b => b.onclick = () => pickPath(b.dataset.browse, b.dataset.target));
 
 // ---------------------------------------------------------------- tab 1: subtitles list
 const fileFields = () => Object.fromEntries(FILE_FIELDS.map(id => [id, $('#' + id).value.trim()]));
 function emptyList() {
   state.cues = []; state.selected = new Set(); state.has2 = false; state.only2 = false;
   renderList();
-  $('#list').innerHTML = '<div class="empty">Choose an SRT file to see its subtitles here.<br><small>Tip: Shift+click selects a range.</small></div>';
+  if (typeof uiSync === 'function') uiSync();                     // the start screen, ui.js
 }
 async function loadSubs() {
+  if (typeof fvCommit === 'function') { fvCommit(); shRecStop(); shStop(); }
   const srt = $('#srtPath').value.trim(), seq = ++state.loadSeq;
   if (state.dirty) {
     if (!confirm('Discard your unsaved subtitle edits?')) {       // keep what is loaded, and show its files again
@@ -68,6 +85,7 @@ async function loadSubs() {
     }
     clearDirty(); closeEditor();
   }
+  if (typeof edReset === 'function') edReset();                   // no undo across files
   const files = fileFields();
   if (!srt) { state.loaded = files; if (state.cues.length) emptyList(); else updateCount(); return; }
   try {
@@ -94,7 +112,7 @@ async function loadSubs() {
     if (!same) state.selected = new Set(d.cues.map(c => c.id));
     state.cues = d.cues; state.audioOk = d.audio_ok; state.last = null; state.loaded = files;
     const p = $('#player');
-    p.pause(); state.playing = null;
+    p.pause(); state.playing = null; state.waiting = false;
     if (d.audio_ok) p.src = '/audio?t=' + TOKEN + '&v=' + Date.now(); else p.removeAttribute('src');
     renderList(); updatePreview();
     if (typeof vRender === 'function') vRender();
@@ -117,30 +135,36 @@ $('#swapSubs').onclick = () => {
 $('#clearSub2').onclick = () => { $('#srt2Path').value = ''; keep($('#srt2Path')); loadSubs(); };
 
 function renderList() {
-  const list = $('#list');
+  const list = $('#list'), top = list.scrollTop;
   list.innerHTML = ''; state.rows = {};
   const frag = document.createDocumentFragment();
   for (const c of state.cues) {
     const row = document.createElement('div');
-    row.className = 'row' + (state.selected.has(c.id) ? ' on' : '');
+    row.className = 'row' + (state.selected.has(c.id) ? ' on' : '') + (typeof ed !== 'undefined' && ed.id === c.id ? ' editing' : '');
     const clean = cleanText(c.text);
     row.innerHTML = '<div class="pick" title="Select / deselect (Shift+click for a range)"><input type="checkbox" checked><span class="num"></span></div><div class="body"><div class="time"></div><div class="txt" dir="auto"></div><div class="txt2" dir="auto"></div></div><div class="acts"><button class="mini edit" title="Edit text and timing">Edit</button><button class="mini copy" title="Copy this text">Copy</button><button class="play" title="Play this part">&#9654;</button></div>';
     $('.num', row).textContent = '#' + c.index;
-    $('.time', row).textContent = `${fmt(c.start)} \u2192 ${fmt(c.end)}  \u00b7  ${((c.end - c.start) / 1000).toFixed(1)}s`;
+    rowTime($('.time', row), c);
     $('.txt', row).innerHTML = typeof dictHtml === 'function' ? dictHtml(clean) : esc(clean);
     const clean2 = c.text2 ? cleanText(c.text2) : '';
     setTxt2(row, clean2);
     $('.pick', row).onclick = (e) => toggle(c.id, e.shiftKey);
     $('.copy', row).onclick = () => copyText(cleanText(c.text));
-    $('.edit', row).onclick = () => openEditor(c.id);
+    $('.edit', row).onclick = () => openEditor(c.id, true);
     $('input', row).checked = state.selected.has(c.id);
     $('.play', row).onclick = () => play(c);
     row._text = (c.index + ' ' + clean + ' ' + clean2).toLowerCase();
     state.rows[c.id] = row; frag.appendChild(row);
   }
   list.appendChild(frag);
-  applyFilter(); updateCount();
+  applyFilter(); updateCount(); list.scrollTop = top;
   if (typeof fvRefresh === 'function') fvRefresh();
+}
+// Short time in the list (1:04 · 3.7 s); the exact one is in the tooltip and in the editor.
+function rowTime(el, c) {
+  const s = Math.floor(c.start / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  el.textContent = `${h ? h + ':' + pad(m) : m}:${pad(s % 60)} · ${((c.end - c.start) / 1000).toFixed(1)} s`;
+  el.title = `${fmt(c.start)} → ${fmt(c.end)}`;
 }
 // Second line under the subtitle; when Subtitle 2 is loaded, an empty pair is shown so it can be found and fixed.
 function setTxt2(row, clean2) {
@@ -191,10 +215,32 @@ function play(c) {
   if (state.playing === c.id && !player.paused) { player.pause(); return; }
   const start = Math.max(0, c.start - num('preMs')) / 1000;
   state.playing = c.id; state.stopAt = (c.end + num('postMs')) / 1000;
-  const go = () => { player.currentTime = start; player.play().catch(() => toast('This audio format cannot be previewed in the browser.', 'warn')); };
-  player.readyState >= 1 ? go() : (player.addEventListener('loadedmetadata', go, { once: true }), player.load());
+  playFrom(start);
 }
-player.addEventListener('timeupdate', () => { if (state.playing !== null && player.currentTime >= state.stopAt) player.pause(); });
+// Play from a second. Before the file is ready, only the last request counts.
+function playFrom(sec) {
+  state.from = sec;
+  if (player.readyState >= 1) return playNow();
+  if (!state.waiting) { state.waiting = true; player.load(); }
+}
+function playNow() {
+  state.waiting = false;
+  player.currentTime = state.from;
+  player.playbackRate = typeof fvRate === 'function' ? fvRate() : 1;      // slower only in One by one
+  player.play().catch(e => { if (e.name !== 'AbortError') toast('This audio format cannot be previewed in the browser.', 'warn'); });
+}
+player.addEventListener('loadedmetadata', () => { if (state.waiting) playNow(); });
+// Stop at the end of the clip. 'timeupdate' comes only about 4 times a second, so the last bit gets its own timer.
+function stopAtEnd() {
+  clearTimeout(state.stopTimer);
+  if (state.playing === null || player.paused || state.stopAt === Infinity) return;
+  const left = (state.stopAt - player.currentTime) / (player.playbackRate || 1);
+  if (left <= 0.004) { state.stopAt = Infinity; player.pause(); clipEnd(); }
+  else if (left < 0.6) state.stopTimer = setTimeout(stopAtEnd, left * 1000);
+}
+const clipEnd = () => document.dispatchEvent(new CustomEvent('clipend', { detail: state.playing }));
+player.addEventListener('ended', () => { if (state.playing !== null && state.stopAt !== Infinity) { state.stopAt = Infinity; clipEnd(); } });     // clip up to the end of the file
+['timeupdate', 'playing', 'seeked', 'ratechange'].forEach(ev => player.addEventListener(ev, stopAtEnd));
 ['pause', 'play', 'ended'].forEach(ev => player.addEventListener(ev, markPlaying));
 
 // ---------------------------------------------------------------- file name template
@@ -209,9 +255,8 @@ function nameBody() {
 }
 const updatePreview = debounce(async () => {
   const first = state.cues.find(c => state.selected.has(c.id)) || state.cues[0];
-  const seq = first ? [...state.selected].filter(i => i < first.id).length + 1 : 1;
   try {
-    const d = await api('/api/preview_name', { ...nameBody(), cue: first || null, seq });
+    const d = await api('/api/preview_name', { ...nameBody(), cue: first || null, seq: 1 });
     $('#preview').innerHTML = '';
     d.files.forEach(f => { const div = document.createElement('div'); div.textContent = f; $('#preview').appendChild(div); });
   } catch (e) {}
@@ -245,8 +290,7 @@ $('#exportBtn').onclick = async () => {
     });
     $('#progress').classList.remove('hidden'); $('#openFolder').classList.add('hidden'); $('#errors').innerHTML = '';
     const poll = async () => {
-      const r = await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } });
-      const j = await r.json();
+      const j = await jobState(job);
       const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
       $('#barFill').style.width = pct + '%';
       $('#progText').textContent = j.finished
@@ -434,7 +478,7 @@ function renderAnkiList() {
   if (!anki.items.length) {
     list.innerHTML = $('#aSource').value === 'folder'
       ? '<div class="empty">Choose a folder with audio or video clips (mp3, m4a, mp4, webm, wav&hellip;)<br>and text files with the same name (.txt, .srt, .vtt, .ass, .lrc).</div>'
-      : '<div class="empty">Load audio + subtitles in the <b>Cut Audio</b> tab.</div>';
+      : '<div class="empty">Load audio and subtitles in <b>Cut Audio</b> first.<br><button class="btn" onclick="$(\'.tab[data-tab=cut]\').click()">Go to Cut Audio</button></div>';
   }
   const frag = document.createDocumentFragment();
   anki.items.forEach((it, i) => {
@@ -591,7 +635,7 @@ $('#aBuild').onclick = async () => {
     $('#aProgress').classList.remove('hidden'); $('#aErrors').innerHTML = '';
     ['aOpenFile', 'aOpenHtml', 'aOpenDir'].forEach(id => $('#' + id).classList.add('hidden'));
     const poll = async () => {
-      const j = await (await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } })).json();
+      const j = await jobState(job);
       $('#aBarFill').style.width = (j.total ? Math.round(j.done / j.total * 100) : 0) + '%';
       $('#aProgText').textContent = j.finished
         ? ((j.output || j.html) ? `Done: ${j.files.length} cards → ${[j.output, j.html].filter(Boolean).map(p => p.split(/[\\/]/).pop()).join(' + ')}` : 'Failed') + (j.errors.length ? ` · ${j.errors.length} problem(s)` : '')
@@ -630,7 +674,7 @@ $('#aOutOpen').onclick = () => {
 const freshStart = (() => { try { const f = !sessionStorage.getItem('ss:open'); sessionStorage.setItem('ss:open', '1'); return f; } catch (e) { return false; } })();
 if (freshStart) {
   const last = fileFields();
-  if (last.audioPath || last.srtPath) try { localStorage.setItem('ss:lastFiles', JSON.stringify(last)); } catch (e) {}
+  if (last.audioPath || last.srtPath) ssPut('lastFiles', JSON.stringify(last));
   [...FILE_FIELDS, 'refPath'].forEach(id => { $('#' + id).value = id === 'shift2' ? '0' : ''; keep($('#' + id)); });
 }
 const appReady = loadSubs().then(() => renderAnkiList()); convert();
@@ -651,7 +695,7 @@ $('#dMake').onclick = async () => {
       slow: $('#dSlow').checked, order: $('#dRandom').checked ? 'random' : 'order',
     });
     const poll = async () => {
-      const j = await (await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } })).json();
+      const j = await jobState(job);
       $('#dStatus').className = 'hint2';
       if (!j.finished) { $('#dStatus').textContent = `Building ${j.done} / ${j.total}…`; return setTimeout(poll, 400); }
       btn.disabled = false;
@@ -674,8 +718,7 @@ async function trlInit() {
     const st = await api('/api/tr/status', {});
     const opts = st.nllb.langs.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
     $('#trlSrc').innerHTML = opts; $('#trlTgt').innerHTML = opts;
-    const get = (k, d) => { try { return localStorage.getItem('ss:' + k) || d; } catch (e) { return d; } };
-    $('#trlSrc').value = get('trlSrc', 'no'); $('#trlTgt').value = get('trlTgt', 'fa');
+    $('#trlSrc').value = ssGet('trlSrc', 'no'); $('#trlTgt').value = ssGet('trlTgt', 'fa');
     ['trlSrc', 'trlTgt'].forEach(id => $('#' + id).addEventListener('change', () => keep($('#' + id))));
     if (!st.nllb.cached) $('#trlStatus').textContent = 'The first translation downloads the model (~620 MB).';
     trlLoaded = true;
@@ -692,7 +735,7 @@ $('#trlGo').onclick = async () => {
       python: py, device: $('#trDevice') && $('#trDevice').value === 'cuda' ? 'cuda' : 'cpu' });
     trlJob = job; $('#trlGo').disabled = true; $('#trlCancel').classList.remove('hidden');
     const poll = async () => {
-      const j = await (await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } })).json();
+      const j = await jobState(job);
       const last = j.lines && j.lines.length ? j.lines[j.lines.length - 1].t : '';
       $('#trlStatus').className = 'hint2';
       if (!j.finished) {
@@ -712,7 +755,7 @@ $('#trlGo').onclick = async () => {
 };
 $('#trlCancel').onclick = () => { if (trlJob) api('/api/tr/cancel', { job: trlJob }).catch(() => {}); };
 
-// ---------------------------------------------------------------- export for Norsk Trainer
+// ---------------------------------------------------------------- export for Sentence Lab
 $('#ntMake').onclick = async () => {
   if (!state.cues.length) return toast('Load a subtitle file first.');
   if (!state.selected.size) return toast('Select at least one subtitle.');
@@ -733,14 +776,14 @@ $('#ntMake').onclick = async () => {
       tags: $('#ntTags').value, level: $('#ntLevel').value, file_name: $('#ntName').value,
     });
     const poll = async () => {
-      const j = await (await fetch('/api/job?id=' + job, { headers: { 'X-Token': TOKEN } })).json();
+      const j = await jobState(job);
       $('#ntStatus').className = 'hint2';
       if (!j.finished) { $('#ntStatus').textContent = `Preparing ${j.done} / ${j.total}…`; return setTimeout(poll, 400); }
       btn.disabled = false;
       if (j.output) {
         const lvl = $('#ntLevel').value;
         $('#ntStatus').textContent = `Done: ${j.count} sentences` + ($('#ntAudio').checked ? `, ${j.audio} clips` : '')
-          + ` · ${lvl ? 'level ' + lvl : 'no level'}` + (j.errors.length ? ` · ${j.errors.length} problems` : '') + '. In Norsk Trainer: Import → choose this file:';
+          + ` · ${lvl ? 'level ' + lvl : 'no level'}` + (j.errors.length ? ` · ${j.errors.length} problems` : '') + '. In Sentence Lab: Import → choose this file:';
         $('#ntStatus').className = 'hint2 ok';
         $('#ntPath').textContent = j.output; $('#ntPath').title = j.output; $('#ntDone').classList.remove('hidden');
         $('#ntOpen').onclick = () => api('/api/open_folder', { path: j.output, select: true }).catch(e => toast(e.message));

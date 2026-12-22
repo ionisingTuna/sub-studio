@@ -165,6 +165,8 @@ def _stream(job_id, job, cmd, on_line, env=None):
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             bufsize=1, text=True, encoding="utf-8", errors="replace", env=env, **NO_WINDOW)
     PROCS[job_id] = proc
+    if job["cancelled"]:                 # Cancel was clicked just before the process existed
+        proc.kill()
     try:
         for raw in proc.stdout:
             for line in raw.replace("\r", "\n").split("\n"):
@@ -257,7 +259,8 @@ def _download(job_id, job, p, share) -> str:
         raise RuntimeError("Download failed. " + last)
     media = paths[-1]
     stem = Path(media).stem
-    job["site_subs"] = sorted(str(s) for s in out_dir.glob(glob_escape(stem) + ".*.srt"))
+    job["site_subs"] = sorted(str(s) for s in out_dir.glob(glob_escape(stem) + ".*.srt")
+                              if not re.search(r"\.(edited|retimed|second)\.srt$", s.name))
     job["done"] = share
     return media
 

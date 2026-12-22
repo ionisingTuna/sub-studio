@@ -37,7 +37,7 @@ Without opening a browser (for previews/tests):
 |---|---|
 | `main.py` | Entry point: starts the server, opens the browser. |
 | `server.py` | `ThreadingHTTPServer`; serves `static/`, `/audio` and `/clip` (range requests), JSON API in `ROUTES`. |
-| `srt_parser.py` | `Cue` dataclass (`id` = 0-based position, `index` = number in file, `start`/`end` in ms), `parse_srt`, `read_text` (BOM/UTF-16/cp1256 fallbacks), `fmt_ts`. |
+| `srt_parser.py` | `Cue` dataclass (`id` = 0-based position, `index` = number in file, `start`/`end` in ms), `parse_srt` (also simple WebVTT and ASS; an empty line inside an SRT cue does not end it), `read_text` (BOM/UTF-16/cp1256 fallbacks), `fmt_ts`. |
 | `text_tools.py` | `clean_lines` (strip HTML/ASS tags, brackets, music, dashes) and `srt_to_text` layouts. |
 | `naming.py` | Output file-name templates (`{n} {seq} {text} {start} {end} {date} {time} {audio} {srt}`), `unique_stem`. |
 | `audio_tools.py` | ffmpeg wrapper: `cut(src, start_ms, end_ms, dst, ext)`, `to_mp3(src, dst)`. |
@@ -45,8 +45,8 @@ Without opening a browser (for previews/tests):
 | `words.py` | Word timings for karaoke: Whisper's `<srt stem>.words.json` sidecar (also found for `<stem>.edited.srt`), `timed_tokens()` maps them onto the (edited) text with difflib, interpolates gaps, estimates by length when there are none. |
 | `vocab.py` | Known-word lists per language in `known_words.json` (git-ignored runtime data). |
 | `drill.py` | Listening-drill job: one MP3 (sentence, pause, repeat, optional 0.8x first) + `.lrc`. PCM is joined with stdlib `wave`, encoded once. |
-| `nt_export.py` | Export for Norsk Trainer (`norsk-trainer` repo): `<name>.norsk.zip` = `sentences.csv` (`Norwegian, English, Tags, Level, Audio`, UTF-8 BOM) + `audio/NNN.mp3`, or `<name>.norsk.csv` without audio. Translation (second subtitle) → `English`. Duplicate texts are dropped. Norsk Trainer's `importer.read_package` reads it — keep the column names in step. |
-| `dictionary.py` | Read-only Lexin look-ups (ported from norsk-trainer — keep in step). SQLite files of Anki Card Generator (`../Meaning-Ankidroid/Cache`, or `settings.json` `dict_folder`), opened `?mode=ro` + `query_only` per request; never written. `lookup(word)` → lemmas (gloss_en/fa, items, inflection tables, sound), compound split, name guess. Raises its own `dictionary.ApiError(code, msg)`. |
+| `nt_export.py` | Export for Sentence Lab (`sentence-lab` repo, formerly Norsk Trainer): `<name>.lab.zip` = `sentences.csv` (`Sentence, Translation, Tags, Level, Audio`, UTF-8 BOM) + `audio/NNN.mp3`, or `<name>.lab.csv` without audio. Second subtitle → `Translation`. Duplicate texts are dropped. Sentence Lab's `importer.read_package` reads it — keep the column names in step. |
+| `dictionary.py` | Read-only Lexin look-ups (ported from sentence-lab — keep in step). SQLite files of Anki Card Generator (`../Meaning-Ankidroid/Cache`, or `settings.json` `dict_folder`), opened `?mode=ro` + `query_only` per request; never written. `lookup(word)` → lemmas (gloss_en/fa, items, inflection tables, sound), compound split, name guess. Raises its own `dictionary.ApiError(code, msg)`. |
 | `settings.py` | Server-side settings in `settings.json` (git-ignored runtime data). `dict_folder` and `look` (design + colours). |
 | `translate_worker.py` | Standalone like `whisper_worker.py`. NLLB-200 600M (CTranslate2 int8, `JustFrederik/nllb-200-distilled-600M-ct2-int8`, CC-BY-NC) via `ctranslate2` + `tokenizers` + `huggingface_hub` (all come with faster-whisper). Translates an SRT cue by cue, keeps timings. |
 | `exporter.py` | Background clip-export job. Owns the shared `JOBS` dict used by every job type. |
@@ -55,17 +55,23 @@ Without opening a browser (for previews/tests):
 | `transcribe.py` | Transcribe jobs: yt-dlp download → `whisper_worker.py`; Python/tool detection, cached-model detection, cancel, pip install job. Running `Popen`s live in `PROCS` (not in `JOBS`). |
 | `whisper_worker.py` | Standalone (no repo imports, 3.8-compatible). Runs faster-whisper, prints `@@{json}` progress lines, writes the SRT. `sentences_from_words()` regroups word timestamps into sentences; `mode=reference` puts each word into the reference SRT range that holds its middle (`words_into_ranges()`), keeping the reference timings. |
 | `static/index.html` | Five tabs: Transcribe, Cut Audio, Words, SRT → Text, Anki Deck, plus the Settings and dictionary modals. `__TOKEN__` is replaced at serve time. |
-| `static/app.js` | UI logic for Cut / Text / Anki. Elements with `data-persist` are saved to `localStorage` (`ss:<id>`). |
+| `static/app.js` | UI logic for Cut / Text / Anki. Elements with `data-persist` are remembered (`ss:<id>`, see `store.js`). |
 | `static/vocab.js` | Words tab: frequency list, known words, i+1 sentences, word cards (`vocab.focus` = {cue id: word} sent as `focus` to the Anki export). |
-| `static/editor.js` | Subtitle editor in Cut Audio: waveform (`/api/peaks`), drag edges, nudge, split / merge / delete. Edits live in `state.cues` with `state.dirty`; `ensureSaved()` writes `<name>.edited.srt` (never the original) before export / Anki / drill. |
+| `static/editor.js` | Subtitle editor in Cut Audio: waveform (`/api/peaks`), drag edges, nudge, split / merge / delete / undo. Every change: `edSnap()` first (undo), then `markDirty(second)` with `second = edHas2()` when times or the number of cues change. Change `state.cues` in place (the Words tab compares the array). After `saveSrt()` cue ids are new; it moves ticks, chosen words and the open subtitle along. Edits live in `state.cues` with `state.dirty`; `ensureSaved()` writes `<name>.edited.srt` (never the original) before export / Anki / drill. |
 | `static/transcribe.js` | Transcribe tab UI (loaded after `app.js`, uses its helpers). Remembers the active tab, recent transcriptions and a running job id. |
 | `static/dict.js` | Settings modal (gear) and the word popup (loaded last). `#dictOn` / `#dictFa` are `data-persist` switches. `dictHtml(text)` / `dictWrapHtml(html)` wrap words in `<span class="dw">` only when the dictionary is on; one capturing click listener opens `openWord()`. "I know it" / "+ Card" write to the Words tab's known list / chosen words. |
 | `static/session.js` | Session card in Cut Audio: New / Save / Save as / Open / Recent. **One session = one material**: `trUse()` calls `sessNew()`, and picking another audio / first subtitle calls `sessDetach()`, so an existing session file is never overwritten with other files. Call `sessNew()` first in any new code that loads new material; `sess.gen` makes late writes harmless. `sessRender()` fills every `.sessbar` (what is loaded: `state.loaded`, not the fields) and `#sessWhere`. A `.session.json` holds every `[data-persist]` field of the Cut, Words and Anki tabs (+ `ntName`), ticked ids, unsaved cues (with `text2`) when dirty, current cue, `vocab.focus/chosen`. Auto-saves 1.5 s after a change (`sessTouch()`, called from `updateCount`, `markDirty`, `fvGo`); the session reopens after a reload (`sessionStorage`, waits for `appReady`); a fresh start (`freshStart` in `app.js`) is empty and offers Continue. |
 | `static/focus.js` | "One by one" view in Cut Audio (toolbar button or double-click a row): current cue large, Previous/Next over the visible (filtered) cues, Play, Select, Auto-play (`#fvAuto`). Keys ← → Space Enter Esc. `renderList`/`setSel`/`markPlaying` call `fvRefresh`/`fvSync`. Edit (button or E) edits both lines in place (`markDirty(true)` when the second line changed). Loaded after `dict.js`. |
+| `static/shadow.js` | Shadowing row of One by one (loaded after `focus.js`): Repeat + Pause, Speed, Record / My voice / Compare; keys L S V M C via `shKey()`. `app.js` fires `clipend` (detail = cue id) only when a clip played to its end, and takes the speed from `fvRate()` on every `playNow()` (1 outside this view). `shStop()` ends waiting repeats / comparison / your voice, `shRecStop()` the recording: call both before the current subtitle or files change. Recordings are blobs in memory, key = audio path + start time. |
+| `static/ui.js` | Loaded last. Start screen of Cut Audio (`renderStart()`, while `state.cues` is empty; `body.nocues` / `nofiles` hide the toolbar / session bar), path fields scrolled to the file name (`pathTail`), page title, shortcuts dialog (`#keysBox`, key `?` — add new shortcuts there and in README). `sessRender()` and `emptyList()` call `uiSync()`. |
+| `docs/` | README screenshots, made with self-written sample text and a computer voice. Never use copyrighted media or personal paths in them. |
 | `static/theme.js` | Loaded in `<head>` (no flash). Sets `<html data-ui="modern\|classic" data-theme="light\|dark">` from `window.LOOK` (server copy, `settings.json` `look`, saved with `/api/look`), else `ss:ui` (default modern) and `ss:colors` (auto/light/dark; auto follows the system). `localStorage` is per port and the port changes when 8765 is busy, so anything that must survive a restart belongs on the server. Fires `themechange` on `document` (used by the Anki preview and the waveform). Also folds the side-panel sections in the modern design (`ss:folds`, key = `tab/heading text`). |
+| `static/store.js` | First script in `<head>`. `ssGet(name, default)` / `ssPut(name, text)` = `localStorage` `ss:<name>` **plus** the server's copy (`settings.json` `remember`, `/api/remember`, handed back as `window.STORE`), because `localStorage` is per port. Always use them, never `localStorage` directly. A fresh start takes the server's values, a reload keeps this tab's. `SS_LOCAL` = names that stay in the browser. |
 | `static/style.css` | Base styles = the **Classic** design. CSS variables; dark values under `html[data-theme="dark"]` (never `prefers-color-scheme`). |
 | `static/modern.css` | The **Modern** design: overrides on top of `style.css`, same DOM. `theme.js` sets its `media` to `not all` in Classic, so its rules need no prefix. Its variables also include `--panel`, `--ok`, `--pop`. |
 | `GUIDE.fa.md` | Simple user guide in Persian — update it when user-facing features change. |
+| `static/favicon.svg`, `static/icon.ico`, `static/logo.png` | The logo: sound bars over a subtitle line cut in two (green `#2f6b56`, cream `#f4f7f5`, amber `#f0c27b`). The SVG is also the header logo; the `.ico` (16–256 px) is used by `make_shortcut.bat` and `/favicon.ico`. Change all three together. |
+| `make_shortcut.bat` | Creates a desktop shortcut to `run.bat` with the icon (optional argument: another folder). |
 | `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. `known_words.json` and `settings.json` likewise. |
 
 ## API (all `POST`, JSON body, header `X-Token: <token>`)
@@ -94,6 +100,7 @@ Without opening a browser (for previews/tests):
 | `/api/drill` | Cut params + `repeats` (1–5), `gap` (s; negative = × clip length), `slow`, `order` → `{job}` (`output`, `lrc`, `duration`). |
 | `/api/nt/export` | Cut params + `audio` (bool), `tags` (comma separated), `level` (`""` or 1–10), `file_name?` → `{job}` (`output`, `count`, `audio`). `out_dir` = the card's "Save to" or the Output folder. The UI asks when a bare 1–10 sits in File name with no Level (users mixed them up). |
 | `/api/look` | `{ui: modern\|classic, colors: auto\|light\|dark}` → remembered in `settings.json`. |
+| `/api/remember` | `{values: {name: text or null}}` → merged into `settings.json` `remember` (null forgets a name). |
 | `/api/dict/status` | → `{folder, configured, guess, exists, files:[{name, words, persian}], ok}`. |
 | `/api/dict/folder` | `{folder}` (empty = automatic) → status; 400 if no Norwegian dictionary there. |
 | `/api/dict/word` | `{w}` → `{word, key, lemmas[], compound, name}`. 409 when no dictionary is connected. |
@@ -178,12 +185,13 @@ exact `stem + ext` for `TEXT_EXTS` (`.txt .srt .vtt .ass .ssa .lrc`) first, then
 ## Jobs
 
 Long work runs in a daemon thread; state lives in `exporter.JOBS[job_id]` and the UI polls
-`/api/job` every 300 ms. Per-item failures go to `errors[]` and the job continues. Write outputs
+`/api/job` every 300 ms with `jobState(job)` (a stopped app counts as a failed job). Per-item failures go to `errors[]` and the job continues. Write outputs
 to `*.part` first, then `os.replace` (atomic).
 
 ## Security
 
 - Random `TOKEN` per run, injected into `index.html`; required on every API call and on media URLs.
+- Requests whose `Host` is not `127.0.0.1` / `localhost` get 403 (DNS rebinding: the page contains the token).
 - `/clip` accepts a bare file name only (`Path(name).name == name`), inside the last scanned folder.
 - Everything user-provided that ends up in HTML is escaped (`html.escape` / `esc()` in JS).
 
@@ -201,4 +209,6 @@ Set `anki.DECKS_FILE` to a temp path in tests so you don't touch the user's `dec
 - Keep modules small and single-purpose; no globals except `STATE`, `TOKEN`, `JOBS`.
 - Raise `ApiError` for user-facing validation errors (HTTP 400 with `{error}`).
 - Style changes: check both designs (Modern, Classic) in light and dark; use the CSS variables, no fixed colours.
+- Python must parse on 3.8: no backslash or same-type quotes inside f-string `{}`.
+- Keyboard shortcuts with letters use `e.code` (`KeyE`), not `e.key`: the user types with a Persian layout too.
 - New UI settings: add `data-persist` + a unique `id` so they survive reloads.

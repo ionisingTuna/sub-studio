@@ -19,7 +19,7 @@ html[data-theme="dark"] {
 body { flex-direction: row; background: var(--card); font: 14px/1.5 "SA Persian", "Segoe UI Variable Text", "Segoe UI", -apple-system, Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 .top { flex: none; width: 84px; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 16px 8px 12px; background: var(--panel); border: 0; border-right: 1px solid var(--line); }
 .brand > div { display: none; }
-.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--ink); color: var(--card); font-size: 11px; letter-spacing: 0; margin-bottom: 16px; }
+.logo { width: 38px; height: 38px; margin-bottom: 16px; }
 .tabs { flex-direction: column; align-items: stretch; width: 100%; background: none; padding: 0; gap: 4px; margin: 0 0 auto; }
 .tab { display: grid; justify-items: center; gap: 4px; padding: 9px 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 500; line-height: 1.2; }
 .tab .ti { display: block; width: 20px; height: 20px; }
@@ -68,6 +68,7 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-o
 .field:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--line)); }
 .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .field input, .field select, .field input:focus, .field select:focus { border: 0; box-shadow: none; background-color: transparent; min-width: 0; text-overflow: ellipsis; }
+.field input:not(:placeholder-shown) { text-overflow: clip !important; }      /* scrolled to the file name, ui.js */
 .field .btn { border: 0; background: none; color: var(--muted); border-radius: 7px; padding: 4px 10px; min-height: 32px; font-size: 12.5px; }
 .field .btn:hover { background: var(--bg); color: var(--text); }
 .check { font-size: 13px; gap: 9px; align-items: flex-start; line-height: 1.4; }
@@ -151,6 +152,31 @@ label code, .note code { background: var(--bg); color: var(--text); padding: 1px
 .rrow .mini { opacity: 1; }
 :is(.mini, .play, .chip, .link, .gear, .say, .wd-say, .wc-copy, .wc-part, .mh .x):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
 
+/* wide list: sentence | translation | time on one line, so twice as many fit and both can be read together */
+#list, #aList { container-type: inline-size; }
+@container (min-width: 720px) {
+  .row { align-items: center; }
+  .row .pick { align-items: center; padding-top: 8px; padding-bottom: 8px; } .row input { margin: 0; }
+  .row .body { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 0 28px; align-items: baseline; padding: 11px 0; }
+  .row .body:has(> .txt2[hidden]) { grid-template-columns: minmax(0, 1fr) auto; }
+  .row .txt, .row .txt2 { max-width: none; margin: 0; }
+  .row .txt2 { font-size: 14.5px; }
+  .row .time { margin: 0; min-width: 84px; text-align: end; }
+  .row .acts { padding: 0; }
+  .arow .txt:has(.txt2) { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 28px; align-items: baseline; }
+  .arow .txt .txt2 { max-width: none; margin: 0; }
+}
+
+/* with a mouse, Edit and Copy take the place of the time while you point at a row */
+@media (hover: hover) {
+  @container (min-width: 720px) {
+    .row { position: relative; }
+    .row .acts .mini { position: absolute; top: 50%; translate: 0 -50%; right: 56px; }
+    .row .acts .mini:not(.copy) { right: 106px; }
+    .row:is(:hover, :focus-within, .cur, .editing) .time { visibility: hidden; }
+  }
+}
+
 /* one by one */
 .focusview, .focusview.on { margin: 0; padding: 20px 32px 24px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--panel); gap: 14px; }
 .fv-num { font: 600 13px var(--num); color: var(--text); }
@@ -214,8 +240,15 @@ html[data-theme="dark"] .overlay { background: rgba(0,0,0,.6); }
 .toast.error { background: #b92c43; color: #fff; } .toast.warn { background: #8a5a00; color: #fff; }
 
 /* ---------------------------------------------------------------- small windows, touch, calm */
+/* medium width: first row = search and the main buttons, second row = ticks and unsaved edits */
+@media (min-width: 561px) and (max-width: 1240px) {
+  #tab-cut .toolbar input[type=search] { flex: 1 1 100px; min-width: 100px; max-width: none; order: -2; }
+  #tab-cut .toolbar :is(#fvOpen, #toAnki, #exportBtn) { order: -1; }
+  .sessbar .sb-files { order: 3; flex: 1 0 100%; }
+}
 @media (max-width: 1180px) { .layout { grid-template-columns: 316px minmax(0, 1fr); } .toolbar, .progress, .editor { padding-left: 16px; padding-right: 16px; } .row .pick { padding-left: 16px; } .row { padding-right: 12px; } .focusview, .focusview.on { padding-left: 20px; padding-right: 20px; } }
 @media (max-width: 900px) {
+  #openKeys { display: none; }
   html, body { height: auto; } body { display: block; padding-bottom: 66px; }
   .layout { grid-template-columns: minmax(0, 1fr); }
   .side { border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 0; overflow: visible; }

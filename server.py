@@ -39,6 +39,11 @@ AUDIO_MIME = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".m4v": "audio/mp4", ".w
               ".ogg": "audio/ogg", ".opus": "audio/ogg", ".aac": "audio/aac"}
 
 
+# Fixed types: Windows takes them from the registry, where .js can be wrong (then the page has no scripts)
+STATIC_MIME = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+               ".png": "image/png", ".ico": "image/x-icon"}
+
+
 class ApiError(Exception):
     pass
 
@@ -325,13 +330,16 @@ def api_save_srt(b):
     cues = b.get("cues") or []
     if not isinstance(cues, list) or not cues:
         raise ApiError("Nothing to save.")
-    dst = src if src.stem.endswith(".edited") else src.with_name(src.stem + ".edited.srt")
+    dst = src if src.name.endswith(".edited.srt") else src.with_name(src.stem + ".edited.srt")
+    lines = lambda t: re.sub(r"\n\s*\n", "\n", str(t or "").replace("\r\n", "\n").strip())   # no empty lines inside a cue
     out = []
     for c in sorted(cues, key=lambda c: _int(c.get("start"))):
         a, z = _int(c.get("start")), _int(c.get("end"))
-        text = str(c.get("text") or "").replace("\r\n", "\n").strip()
+        text = lines(c.get("text"))
         if text and z > a:
             out.append(f"{len(out) + 1}\n{srt_parser.fmt_ts(a)} --> {srt_parser.fmt_ts(z)}\n{text}\n")
+    if not out:
+        raise ApiError("Every subtitle is empty, so nothing was saved.")
     _write_srt(dst, out)
     res = {"path": str(dst), "count": len(out)}
     # Edited second lines: '<second name>.edited.srt' with the first subtitle's times, so they pair 1:1
@@ -347,7 +355,7 @@ def api_save_srt(b):
         out2 = []
         for c in sorted(cues, key=lambda c: _int(c.get("start"))):
             a, z = _int(c.get("start")), _int(c.get("end"))
-            t2 = str(c.get("text2") or "").replace("\r\n", "\n").strip()
+            t2 = lines(c.get("text2"))
             if t2 and z > a and str(c.get("text") or "").strip():
                 out2.append(f"{len(out2) + 1}\n{srt_parser.fmt_ts(a)} --> {srt_parser.fmt_ts(z)}\n{t2}\n")
         if out2:
@@ -430,6 +438,28 @@ def api_look(b):
     if settings.get("look") != v:
         settings.put("look", v)
     return v
+
+
+# What the page remembers (fields, recent lists, folds). The browser's own copy belongs to one port, so the
+# next start on another port would forget it. static/store.js sends changes and gets them back in the page.
+REMEMBER_KEY = re.compile(r"^[A-Za-z][\w-]{0,40}$")
+
+
+def remembered() -> dict:
+    v = settings.get("remember")
+    return v if isinstance(v, dict) else {}
+
+
+def api_remember(b):
+    """{values: {key: text or null}} -> merged into the saved values (null forgets one)."""
+    new = b.get("values")
+    if not isinstance(new, dict) or len(new) > 400:
+        raise ApiError("Nothing to remember.")
+    for k, v in new.items():
+        if not REMEMBER_KEY.match(k) or not (v is None or isinstance(v, str) and len(v) <= 50000):
+            raise ApiError("Bad value: %s" % k[:40])
+    settings.merge("remember", new)
+    return {}
 
 
 def _session_path(b) -> Path:
@@ -539,7 +569,7 @@ ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name":
           "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill,
           "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word, "/api/nt/export": api_nt_export,
           "/api/retime": api_retime, "/api/save_text": api_save_text,
-          "/api/look": api_look,
+          "/api/look": api_look, "/api/remember": api_remember,
           "/api/session/save": api_session_save, "/api/session/load": api_session_load}
 
 
@@ -567,7 +597,14 @@ class Handler(BaseHTTPRequestHandler):
     def _authorized(self):
         return self.headers.get("X-Token") == TOKEN
 
+    def _local_host(self):
+        """Refuse other host names that point to this computer (DNS rebinding): the page holds the token."""
+        host = re.sub(r":\d+$", "", self.headers.get("Host") or "").lower()
+        return host in ("127.0.0.1", "localhost", "[::1]")
+
     def do_GET(self):
+        if not self._local_host():
+            return self._send(403, {"error": "forbidden"})
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/":
@@ -578,13 +615,15 @@ class Handler(BaseHTTPRequestHandler):
                        "next to main.py (or directly next to main.py).</p>" % page)
                 return self._send(500, msg, "text/html; charset=utf-8")
             html = page.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN).replace("__LOOK__", saved_look())
+            html = html.replace("__STORE__", json.dumps(remembered()).replace("<", "\\u003c"), 1)
             return self._send(200, html, "text/html; charset=utf-8")
         if u.path.startswith("/static/"):
             f = STATIC / Path(u.path).name
-            if f.suffix in (".css", ".js", ".svg") and f.is_file():
-                ctype = mimetypes.guess_type(f.name)[0] or "text/plain"
-                return self._send(200, f.read_bytes(), ctype + "; charset=utf-8")
+            if f.suffix in STATIC_MIME and f.is_file():
+                return self._send(200, f.read_bytes(), STATIC_MIME[f.suffix])
             return self._send(404, {"error": "not found"})
+        if u.path == "/favicon.ico":
+            return self._send(200, (STATIC / "icon.ico").read_bytes(), "image/x-icon")
         if u.path == "/audio":
             return self._serve_audio(q, STATE["audio"])
         if u.path == "/clip":
@@ -609,7 +648,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
-        if not self._authorized():
+        if not self._authorized() or not self._local_host():
             return self._send(403, {"error": "forbidden"})
         fn = ROUTES.get(urlparse(self.path).path)
         if not fn:

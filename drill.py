@@ -42,7 +42,7 @@ def _pcm(src: str, start_ms: int, end_ms: int, tempo: float = 1.0) -> bytes:
         args += ["-filter:a", f"atempo={tempo}"]
     r = subprocess.run(args + ["-f", "s16le", "-"], capture_output=True, **_NO_WINDOW)
     if r.returncode != 0:
-        raise RuntimeError((r.stderr or b"ffmpeg failed").decode("utf-8", "replace").strip().splitlines()[-1])
+        raise RuntimeError((r.stderr.decode("utf-8", "replace").strip() or "ffmpeg failed").splitlines()[-1])
     return r.stdout
 
 
@@ -88,7 +88,7 @@ def _run(job: dict, p: dict) -> None:
                 put(_silence(0.8))
                 for n, c in enumerate(chosen, 1):
                     try:
-                        a, b = c.start - p["pre_ms"], c.end + p["post_ms"]
+                        a, b = max(0, c.start - p["pre_ms"]), c.end + p["post_ms"]
                         clip = _pcm(p["audio_path"], a, b)
                         clip_sec = len(clip) / 2 / RATE
                         text = _one_line(c.text)

@@ -1,5 +1,5 @@
 """Word lookups in the Lexin dictionaries saved by Anki Card Generator (Meaning-Ankidroid).
-Ported from norsk-trainer (norsk_trainer/dictionary.py); keep the two in step.
+Ported from sentence-lab (sentence_lab/dictionary.py); keep the two in step.
 
 Read only, standard library only. The folder holds SQLite files (*.sqlite3) with Lexin entries
 (tables `entries`, `entry_forms`, `entry_media`, `assets`; see that project's docs/database.md).

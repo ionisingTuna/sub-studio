@@ -31,13 +31,14 @@ def read_srt(path):
         if "-->" in text:
             break
     cues = []
-    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").replace("\r", "\n").strip()):
-        lines = block.split("\n")
-        for i, l in enumerate(lines):
-            if TS.match(l):
-                body = [re.sub(r"<[^>]+>|\{\\[^}]*\}", "", x).strip() for x in lines[i + 1:]]
-                cues.append((l.strip(), [x for x in body if x]))
-                break
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    at = [i for i, l in enumerate(lines) if TS.match(l)]
+    for k, i in enumerate(at):                 # like srt_parser: a cue ends at the next time line, not at an empty line
+        stop = at[k + 1] if k + 1 < len(at) else len(lines)
+        if k + 1 < len(at) and stop - 1 > i and lines[stop - 1].strip().isdigit():
+            stop -= 1
+        body = [re.sub(r"<[^>]+>|\{\\[^}]*\}", "", x).strip() for x in lines[i + 1:stop]]
+        cues.append((lines[i].strip(), [x for x in body if x]))
     return cues
 
 

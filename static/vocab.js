@@ -16,8 +16,9 @@ async function vLoadKnown(change) {
   vRender();
 }
 function vAnalyze() {
-  if (vocab.cues === state.cues) return;
-  vocab.cues = state.cues; vocab.focus = {}; vocab.iplusOff.clear();
+  if (vocab.cues === state.cues && !vocab.stale) return;
+  if (vocab.cues !== state.cues) { vocab.focus = {}; vocab.iplusOff.clear(); }     // other subtitles, not just edited ones
+  vocab.cues = state.cues; vocab.stale = false;
   vocab.freq = new Map(); vocab.tokens = {}; vocab.total = 0;
   for (const c of state.cues) {
     const t = vTokens(c.text); vocab.tokens[c.id] = t; vocab.total += t.length;
@@ -60,7 +61,7 @@ function vRender() {
   if (!$('#tab-vocab').classList.contains('active')) return;
   vAnalyze(); vStats();
   const list = $('#vList'); list.innerHTML = '';
-  if (!state.cues.length) { list.innerHTML = '<div class="empty">Load subtitles in the <b>Cut Audio</b> tab first.</div>'; $('#vCount').textContent = ''; return; }
+  if (!state.cues.length) { list.innerHTML = '<div class="empty">The words come from the subtitles in <b>Cut Audio</b>. Load some first.<br><button class="btn" onclick="$(\'.tab[data-tab=cut]\').click()">Go to Cut Audio</button></div>'; $('#vCount').textContent = ''; return; }
   const q = $('#vSearch').value.trim().toLocaleLowerCase(), hide = $('#vHideKnown').checked;
   const frag = document.createDocumentFragment();
   if (vocab.view === 'words') {

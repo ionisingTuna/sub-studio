@@ -5,7 +5,7 @@
 (() => {
   const root = document.documentElement, system = window.matchMedia('(prefers-color-scheme: dark)');
   const get = (k, allowed) => { try { const v = localStorage.getItem('ss:' + k); return allowed.includes(v) ? v : allowed[0]; } catch (e) { return allowed[0]; } };
-  const put = (k, v) => { try { localStorage.setItem('ss:' + k, v); } catch (e) {} };
+  const put = ssPut;
   const UI = ['modern', 'classic'], COLORS = ['auto', 'light', 'dark'];
   let ui = get('ui', UI), colors = get('colors', COLORS);
   // The server's copy wins: localStorage belongs to one port, and the app may start on another one.
@@ -15,7 +15,7 @@
   else { try { if (localStorage.getItem('ss:ui') || localStorage.getItem('ss:colors')) store(); } catch (e) {} }     // chosen before the server kept it
 
   // ---- sections of the side panel fold in the modern design (remembered per section)
-  const FOLDED = ['cut/Clips', 'cut/File names', 'cut/Norsk Trainer', 'cut/Listening drill', 'anki/Fixed text'];
+  const FOLDED = ['cut/Session', 'cut/Clips', 'cut/File names', 'cut/Sentence Lab', 'cut/Listening drill', 'anki/Fixed text'];
   let folds = {};
   try { folds = JSON.parse(localStorage.getItem('ss:folds')) || {}; } catch (e) {}
   const heads = () => [...document.querySelectorAll('.side > .card > h2')];
