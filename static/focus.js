@@ -19,6 +19,7 @@ function fvClose() {                    // the text box is dropped here; the use
   fvEditEnd(); shRecStop(); shStop();
   $('#focusView').classList.add('hidden');
   $('#fvOpen').classList.remove('on');
+  if (!player.paused) player.playbackRate = 1;                 // the slower speed is only for this view
   $$('#list .row.cur').forEach(r => r.classList.remove('cur'));
 }
 function fvGo(id, autoplay = true) {
@@ -48,6 +49,7 @@ function fvRefresh() {
   if (!c || (!vis.includes(c.id) && !fv.editing)) {            // while editing, a filter does not take the subtitle away
     if (!vis.length) return fvClose();
     const at = c ? state.cues.indexOf(c) : fv.at || 0;         // go on from the same place in the list
+    shRecStop(); shStop();                                     // another subtitle: nothing of the old one goes on
     fv.id = vis.find(id => state.cues.findIndex(x => x.id === id) >= at) ?? vis[vis.length - 1];
     c = fvCue();
   }
@@ -87,6 +89,8 @@ function fvEditStart() {
   $('#fvEditText').value = c.text; $('#fvEditText2').value = c.text2 || '';
   $('#fvEdit').classList.remove('hidden'); $('#fvText').hidden = true; $('#fvText2').hidden = true;
   $('#fvEditBtn').classList.add('on');
+  if (sh.auto) { player.pause(); shStop(); }
+  fvSync();
   $('#fvEditText').focus();
 }
 function fvEditEnd() {
@@ -127,7 +131,7 @@ $('#fvNext').onclick = () => fvMove(1);
 $('#fvPlay').onclick = () => {
   const c = fvCue(), busy = shBusy();
   shStop();                                 // also ends the pause between two repeats and a comparison
-  if (busy) fvSync(); else if (c) play(c);
+  if (busy) { player.pause(); fvSync(); } else if (c) play(c);
 };
 $('#fvSel').onchange = () => { if (fv.id !== null) toggle(fv.id, false); };
 $('#list').addEventListener('dblclick', e => {

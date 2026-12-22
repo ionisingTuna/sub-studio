@@ -55,11 +55,16 @@ $$('.tab').forEach(b => b.onclick = () => {
   $$('.tab').forEach(x => x.classList.toggle('active', x === b));
   $$('.tabpane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
 });
+// The native file window. Says so when it needs a moment (busy computer), so nobody clicks twice.
+async function browse(what) {
+  const slow = setTimeout(() => toast('Waiting for the file window…', 'info'), 1200);
+  try { return await api('/api/browse', what); } finally { clearTimeout(slow); }
+}
 // Native file / folder dialog for a field. An empty field opens the folder used last for this kind of file.
 async function pickPath(kind, id) {
   const t = $('#' + id);
   try {
-    const d = await api('/api/browse', { kind, initial: t.value.trim() || ssGet('dir-' + kind, '') });
+    const d = await browse({ kind, initial: t.value.trim() || ssGet('dir-' + kind, '') });
     if (!d.path) return '';
     ssPut('dir-' + kind, kind === 'folder' ? d.path : d.path.replace(/[^\\/]*$/, ''));
     t.value = d.path; t.dispatchEvent(new Event('change', { bubbles: true }));

@@ -20,7 +20,9 @@ Sub Studio runs on your own computer and opens in your browser. It is free, need
 
 ![One by one: repeat, slow down, record yourself and compare](docs/one-by-one.png)
 
-**One by one** shows a single subtitle in large type. For **shadowing**, let it repeat with enough silence to say the sentence yourself, slow it down to half speed, record your voice and hear the original and yourself back to back.
+**One by one** shows a single subtitle in large type. For **shadowing**, let it repeat with enough silence to say the sentence yourself, slow it down to half speed, record your voice and hear the original and yourself back to back. Both waveforms sit on the same time scale, so you see where your rhythm differs.
+
+**Hands-free** does it all by itself: you listen, you speak, you hear yourself, and it moves on to the next sentence. The recording ends when you stop talking.
 
 ### Make cards from real speech
 
@@ -107,6 +109,7 @@ Press <kbd>?</kbd> in the app to see them all. The most useful ones, in **One by
 | <kbd>Space</kbd> | Play / pause | <kbd>S</kbd> | Slower |
 | <kbd>Enter</kbd> | Tick / untick | <kbd>V</kbd> | Record yourself |
 | <kbd>E</kbd> | Edit | <kbd>C</kbd> | Compare |
+| <kbd>H</kbd> | Hide the text | <kbd>A</kbd> | Hands-free |
 
 ## Privacy
 

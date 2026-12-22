@@ -130,7 +130,7 @@ async function sessSaveAs() {
   const audio = $('#audioPath').value.trim(), srt = $('#srtPath').value.trim();
   const stem = (sessBase(audio || srt) || 'study').replace(/\.[^.]+$/, '');
   try {
-    const d = await api('/api/browse', { kind: 'session_save', initial: sess.path || audio || srt, name: stem + '.session.json' });
+    const d = await browse({ kind: 'session_save', initial: sess.path || audio || srt, name: stem + '.session.json' });
     if (!d.path || gen !== sess.gen) return;
     let p = d.path;
     if (!/\.json$/i.test(p)) p += '.session.json';
@@ -233,7 +233,7 @@ async function sessOpenPath(path, startup) {
 }
 async function sessOpen() {
   try {
-    const d = await api('/api/browse', { kind: 'session', initial: sess.path || $('#audioPath').value.trim() });
+    const d = await browse({ kind: 'session', initial: sess.path || $('#audioPath').value.trim() });
     if (d.path) await sessOpenPath(d.path);
   } catch (e) { toast(e.message); }
 }

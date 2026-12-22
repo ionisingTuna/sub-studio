@@ -8,6 +8,7 @@ import sys
 import threading
 import webbrowser
 
+import dialogs
 from server import create_server
 
 
@@ -17,6 +18,7 @@ def main():
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"Sub Studio running at {url}   (Ctrl+C to quit)")
     threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    dialogs.warm()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

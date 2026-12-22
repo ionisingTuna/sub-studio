@@ -347,14 +347,21 @@
           <button class="btn" id="fvNext" title="Next subtitle (&rarr;)">Next &rarr;</button>
         </div>
         <div class="fv-bar sh-bar" role="group" aria-label="Shadowing">
-          <label class="check" title="Play this subtitle again and again, with time to say it (L)"><input type="checkbox" id="shRepeat" data-persist> Repeat</label>
-          <label class="sh-f" title="The silence between two repeats">Pause <select id="shPause" data-persist><option value="say" selected>time to say it</option><option value="0">none</option><option value="1">1 s</option><option value="2">2 s</option><option value="4">4 s</option></select></label>
           <label class="sh-f" title="Speed of the original, only in this view (S)">Speed <select id="shSpeed" data-persist><option value="1" selected>1&times;</option><option value="0.85">0.85&times;</option><option value="0.75">0.75&times;</option><option value="0.6">0.6&times;</option><option value="0.5">0.5&times;</option></select></label>
+          <label class="check" title="Play this subtitle again and again, with time to say it (L)"><input type="checkbox" id="shRepeat" data-persist> Repeat</label>
+          <label class="sh-f" id="shPauseBox" title="The silence between two repeats">Pause <select id="shPause" data-persist><option value="say" selected>time to say it</option><option value="0">none</option><option value="1">1 s</option><option value="2">2 s</option><option value="4">4 s</option></select></label>
+          <label class="check" title="Listen first, read later: point at the text to see it (H)"><input type="checkbox" id="shBlind" data-persist> Hide text</label>
           <span class="sh-rec">
+            <span class="sh-auto"><button class="btn" id="shAuto" title="Listen, say it, hear yourself, then the next subtitle. The recording ends when you stop speaking. (A)"><span id="shAutoTxt">Hands-free</span></button><select id="shTimes" data-persist title="How often each subtitle" aria-label="How often each subtitle"><option value="1" selected>1&times; each</option><option value="2">2&times; each</option><option value="3">3&times; each</option><option value="5">5&times; each</option></select></span>
             <button class="btn" id="shRec" title="Record your voice for this subtitle (V). With headphones you can press Play meanwhile and speak along."><i class="dot"></i><span id="shRecTxt">Record</span></button>
             <button class="btn" id="shMine" title="Play your recording (M)" disabled>My voice</button>
             <button class="btn" id="shCmp" title="First the original, then your recording (C)" disabled>Compare</button>
           </span>
+        </div>
+        <div class="sh-waves" id="shWaves" hidden>
+          <span class="sh-lab">Original <small id="shMsO"></small></span><canvas id="shWaveO" title="Click to play from here"></canvas>
+          <span class="sh-lab">You <small id="shMsM"></small></span><canvas id="shWaveM" title="Click to play from here"></canvas>
+          <span class="sh-step" id="shStep" role="status"></span>
         </div>
       </div>
       <div id="list" class="list"></div>
@@ -552,7 +559,9 @@
         <dt><kbd>S</kbd></dt><dd>Slower speed</dd>
         <dt><kbd>V</kbd></dt><dd>Record your voice</dd>
         <dt><kbd>M</kbd></dt><dd>Play your voice</dd>
-        <dt><kbd>C</kbd></dt><dd>Compare: original, then you</dd></dl></section>
+        <dt><kbd>C</kbd></dt><dd>Compare: original, then you</dd>
+        <dt><kbd>A</kbd></dt><dd>Hands-free shadowing</dd>
+        <dt><kbd>H</kbd></dt><dd>Hide the text</dd></dl></section>
     </div>
   </div>
 </div>

@@ -659,6 +659,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": str(e)})
         except dictionary.ApiError as e:
             self._send(e.code, {"error": e.msg})
+        except ConnectionError:              # the page was closed or reloaded meanwhile
+            pass
         except Exception as e:
             self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
@@ -712,6 +714,10 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     # On Windows SO_REUSEADDR lets a second process bind a port that is already in use.
     allow_reuse_address = not sys.platform.startswith("win")
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):       # a closed page is not an error
+            super().handle_error(request, client_address)
 
 
 def _port_free(port: int) -> bool:

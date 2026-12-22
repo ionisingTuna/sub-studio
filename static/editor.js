@@ -67,7 +67,7 @@ const renumber = () => state.cues.forEach((c, i) => { c.index = i + 1; });
 
 // Without audio the text can still be edited; the waveform and Play are hidden.
 function openEditor(id, focus) {
-  if (typeof fvCommit === 'function') fvCommit();         // one place to edit at a time
+  if (typeof fvCommit === 'function') { fvCommit(); shRecStop(); shStop(); }         // one place to edit at a time
   if (ed.id !== null && !player.paused && state.playing === ed.id && id !== ed.id) player.pause();
   ed.id = id; ed.playhead = null; ed.drag = null;
   const c = edCue(); if (!c) return closeEditor();
