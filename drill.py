@@ -71,7 +71,7 @@ def _run(job: dict, p: dict) -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
         stem = naming.unique_stem(out_dir, naming.clean(Path(p["audio_path"]).stem)[:80] + " - drill", [".mp3", ".lrc"], False)
         job["total"] = len(chosen) + 1
-        lrc = [f"[ti:{stem}]", "[by:Subtitle Studio]"]
+        lrc = [f"[ti:{stem}]", "[by:Sub Studio]"]
         with tempfile.TemporaryDirectory() as tmp:
             wav_path = Path(tmp) / "drill.wav"
             pos = 0.0

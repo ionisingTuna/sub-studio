@@ -28,10 +28,10 @@ elif kind == "srt":
         ("Subtitles", "*.srt *.vtt *.ass *.ssa"), ("All files", "*.*")], **kw)
 elif kind == "session":
     p = filedialog.askopenfilename(title="Open a saved session", filetypes=[
-        ("Subtitle Studio session", "*.session.json"), ("JSON", "*.json"), ("All files", "*.*")], **kw)
+        ("Sub Studio session", "*.session.json"), ("JSON", "*.json"), ("All files", "*.*")], **kw)
 elif kind == "session_save":
     p = filedialog.asksaveasfilename(title="Save the session as", defaultextension=".session.json",
-        initialfile=name or "study.session.json", filetypes=[("Subtitle Studio session", "*.session.json")], **kw)
+        initialfile=name or "study.session.json", filetypes=[("Sub Studio session", "*.session.json")], **kw)
 else:
     p = filedialog.askdirectory(title="Select output folder", **kw)
 print(p or "")

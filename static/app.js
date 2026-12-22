@@ -11,7 +11,7 @@ function toast(msg, kind = 'error') {
   $('#toasts').appendChild(t);
   setTimeout(() => t.remove(), kind === 'error' ? 6000 : 4000);
 }
-const APP_GONE = 'Subtitle Studio is not running any more. Start it again, then reload this page.';
+const APP_GONE = 'Sub Studio is not running any more. Start it again, then reload this page.';
 // State of a background job. When the app stops answering, the job counts as failed (so buttons work again).
 async function jobState(job) {
   for (let n = 0; n < 4; n++) {

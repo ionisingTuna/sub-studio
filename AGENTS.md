@@ -1,6 +1,6 @@
 # AGENTS.md — technical guide for coding agents
 
-Subtitle Studio (repo `sub-audio`) is a local desktop tool with a browser UI. It downloads media
+Sub Studio (repo `sub-studio`, formerly `sub-audio`) is a local desktop tool with a browser UI. It downloads media
 from links and transcribes it to SRT (optional), cuts an audio file into clips by SRT subtitles,
 turns SRT into plain text, and builds **Anki decks (.apkg)** plus a stand-alone **HTML flash-card
 page** from those clips. Workflow: Transcribe → Cut Audio → Anki Deck.
@@ -140,7 +140,7 @@ Vazirmatn (`find_fonts()` looks in the system/user font folders, never committed
 
 - Legacy `collection.anki2`, schema **ver 11** — importable by all Anki clients. Zip members:
   `collection.anki2`, media files named `0`, `1`, … and a `media` JSON map `{ "0": "real_name.mp3" }`.
-- **Note type** `Sub-Audio Sentence 2`, fixed `MODEL_ID = 1733200000734` (v1.x used …733). Fields (order matters):
+- **Note type** `Sub-Audio Sentence 2` (the old app name: keep it, users have it in Anki), fixed `MODEL_ID = 1733200000734` (v1.x used …733). Fields (order matters):
   `Sentence, Audio, Translation, Number, Source, TextOnFront, Footer, FooterOnFront, Labels, Dictation, Focus`.
   `Dictation` = `"1"` switches on `{{type:Sentence}}` (front input, diff on the back; JS preview twin `wordDiff()`).
   `Focus` = the word from the Words tab; it is also `<mark class="sa-focus">`-highlighted inside `Sentence`.

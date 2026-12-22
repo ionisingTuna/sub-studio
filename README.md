@@ -1,12 +1,12 @@
 <p align="center"><img src="static/logo.png" width="96" alt=""></p>
-<h1 align="center">Subtitle Studio</h1>
+<h1 align="center">Sub Studio</h1>
 <p align="center"><b>Turn any video or recording into listening practice.</b><br>
 It writes the subtitles, cuts the audio sentence by sentence, and builds Anki decks from the real voices.</p>
-<p align="center"><a href="https://github.com/mjbahonar/sub-audio/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="GUIDE.fa.md">راهنمای فارسی</a></p>
+<p align="center"><a href="https://github.com/mjbahonar/sub-studio/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="GUIDE.fa.md">راهنمای فارسی</a></p>
 
 ![Cut Audio: every subtitle with its translation, ready to play, tick and export](docs/cut.png)
 
-Subtitle Studio runs on your own computer and opens in your browser. It is free, needs no account, and the app itself is plain Python with nothing to install.
+Sub Studio runs on your own computer and opens in your browser. It is free, needs no account, and the app itself is plain Python with nothing to install.
 
 ## How it works
 
@@ -61,10 +61,10 @@ Subtitle Studio runs on your own computer and opens in your browser. It is free,
 ## Quick start
 
 1. Install [Python 3.8 or newer](https://www.python.org/downloads/) and [ffmpeg](https://ffmpeg.org/download.html). On Windows, `winget install ffmpeg` does the second one.
-2. Download the [latest release](https://github.com/mjbahonar/sub-audio/releases/latest) and unzip it, or clone the repository:
+2. Download the [latest release](https://github.com/mjbahonar/sub-studio/releases/latest) and unzip it, or clone the repository:
 
    ```
-   git clone https://github.com/mjbahonar/sub-audio.git
+   git clone https://github.com/mjbahonar/sub-studio.git
    ```
 3. Start it in its folder. On Windows you can double-click `run.bat`.
 
@@ -117,7 +117,7 @@ Your files, recordings and word lists stay on your computer. The app listens onl
 - Download only what you are allowed to, and keep decks made from other people's videos for yourself.
 - The NLLB translation model is licensed for non-commercial use (CC-BY-NC).
 - Developers and coding agents: [AGENTS.md](AGENTS.md) explains the code. There is no build step and there are no dependencies.
-- Found a bug or have an idea? [Open an issue](https://github.com/mjbahonar/sub-audio/issues).
+- Found a bug or have an idea? [Open an issue](https://github.com/mjbahonar/sub-studio/issues).
 
 ## License
 

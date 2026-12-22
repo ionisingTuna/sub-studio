@@ -477,7 +477,7 @@ def api_session_save(b):
         raise ApiError("Nothing to save.")
     if not p.parent.is_dir():
         raise ApiError("Folder not found: %s" % p.parent)
-    data = {"app": "Subtitle Studio", "kind": "session", "version": 1, **data}
+    data = {"app": "Sub Studio", "kind": "session", "version": 1, **data}
     tmp = p.with_name(p.name + ".part")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, p)
@@ -491,9 +491,9 @@ def api_session_load(b):
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except ValueError:
-        raise ApiError("This is not a Subtitle Studio session file.")
+        raise ApiError("This is not a Sub Studio session file.")
     if not isinstance(data, dict) or data.get("kind") != "session":
-        raise ApiError("This is not a Subtitle Studio session file.")
+        raise ApiError("This is not a Sub Studio session file.")
     return {"path": str(p), "data": data}
 
 

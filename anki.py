@@ -343,7 +343,7 @@ def build_apkg(out_path: Path, deck_name: str, deck_id: int, notes: list, opts: 
         db_path = Path(tmp) / "collection.anki2"
         con = sqlite3.connect(db_path)
         con.executescript(SCHEMA)
-        desc = footer or "Created with Subtitle Studio"
+        desc = footer or "Created with Sub Studio"
         decks = {"1": _deck(1, "Default", now), str(deck_id): _deck(deck_id, deck_name, now, desc)}
         con.execute("INSERT INTO col VALUES (1,?,?,?,11,0,0,0,?,?,?,?,?)", (
             now - now % 86400, now * 1000, now * 1000,

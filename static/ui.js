@@ -63,7 +63,7 @@ function uiSync() {
   document.body.classList.toggle('nofiles', !sessHasFiles());
   $('.sub2row').hidden = !$('#srt2Path').value.trim();
   const name = sess.path ? sessTitle(sess.path) : baseName(state.loaded.audioPath || state.loaded.srtPath || '');
-  document.title = (name ? name + ' · ' : '') + 'Subtitle Studio';
+  document.title = (name ? name + ' · ' : '') + 'Sub Studio';
   renderStart(); pathInputs.forEach(pathTail);
 }
 
