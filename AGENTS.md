@@ -1,6 +1,6 @@
 # AGENTS.md — technical guide for coding agents
 
-Sub Studio (repo `sub-studio`, formerly `sub-audio`) is a local desktop tool with a browser UI. It downloads media
+Sub Studio (repo `sub-studio`) is a local desktop tool with a browser UI. It downloads media
 from links and transcribes it to SRT (optional), cuts an audio file into clips by SRT subtitles,
 turns SRT into plain text, and builds **Anki decks (.apkg)** plus a stand-alone **HTML flash-card
 page** from those clips. Workflow: Transcribe → Cut Audio → Anki Deck.
