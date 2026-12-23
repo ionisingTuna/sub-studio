@@ -1,19 +1,17 @@
 """Server-side settings in settings.json next to the app (git-ignored). Only what the server needs."""
-import json
 import threading
 from pathlib import Path
 
+import storage
+
 FILE = Path(__file__).resolve().parent / "settings.json"
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 
 
 def load():
-    try:
-        with open(str(FILE), encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    with _LOCK:
+        d = storage.read_json(FILE, {})
+    return d if isinstance(d, dict) else {}
 
 
 def get(key, default=None):
@@ -36,7 +34,4 @@ def _write(change):
     with _LOCK:
         d = load()
         change(d)
-        tmp = FILE.with_suffix(".tmp")
-        with open(str(tmp), "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=1)
-        tmp.replace(FILE)
+        storage.write_json(FILE, d)

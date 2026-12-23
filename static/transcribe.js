@@ -35,7 +35,7 @@ async function trLoadStatus(fresh) {
   ms.innerHTML = '';
   st.models.forEach(m => {
     const o = document.createElement('option');
-    o.value = m.name; o.textContent = `${m.name}  ·  ${m.size}  ·  ${m.note}${st.cached.includes(m.name) ? '  ·  ✓ downloaded' : ''}`;
+    o.value = m.name; o.textContent = `${st.cached.includes(m.name) ? '✓ ' : ''}${m.name}  ·  ${m.size}  ·  ${m.note}`;
     ms.appendChild(o);
   });
   ms.value = st.models.some(m => m.name === wantModel) ? wantModel : 'small';

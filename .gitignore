@@ -11,3 +11,5 @@ ffprobe.exe
 known_words.json
 settings.json
 models/
+
+*.damaged

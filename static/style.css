@@ -5,7 +5,7 @@
 :root {
   --bg: #f5f6fa; --card: #ffffff; --text: #1c2030; --muted: #6b7388; --line: #e3e6ef;
   --accent: #5b5bf0; --accent-soft: #ececff; --accent-text: #ffffff; --sel: #f1f1ff;
-  --danger: #d6455d; --warn: #c98a12; --radius: 14px; --shadow: 0 1px 2px rgba(20,25,50,.05), 0 6px 20px rgba(20,25,50,.05);
+  --danger: #d6455d; --warn: #946100; --radius: 14px; --shadow: 0 1px 2px rgba(20,25,50,.05), 0 6px 20px rgba(20,25,50,.05);
   color-scheme: light;
 }
 html[data-theme="dark"] {
@@ -146,7 +146,7 @@ label code { font: 11.5px ui-monospace, Menlo, Consolas, monospace; background: 
 .envrow { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .envrow[hidden] { display: none; }
 .pillstate { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--bg); color: var(--muted); white-space: nowrap; }
-.pillstate.ok { background: color-mix(in srgb, #22a06b 16%, transparent); color: #1f9d63; }
+.pillstate.ok { background: color-mix(in srgb, #22a06b 16%, transparent); color: #15784a; } html[data-theme="dark"] .pillstate.ok { color: var(--ok, #4cc38a); }
 .pillstate.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .envlist { display: flex; flex-direction: column; gap: 10px; }
 .envitem { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
@@ -444,3 +444,11 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; text-align: cent
 .sh-note { font-size: 13px; color: var(--muted); }
 .sh-note .spin { width: 12px; height: 12px; vertical-align: -1px; margin-inline-end: 4px; }
 @media (max-width: 560px) { .sh-words { grid-column: 1; } .sh-wlab { padding-top: 4px; } }
+
+/* narrow window: the work first (start screen, list, One by one), its settings below it */
+@media (max-width: 900px) { #tab-cut .layout > main, #tab-cut .layout > :not(.side) { order: -1; } }
+@media (max-width: 900px) { .brand p { display: none; } .tab { white-space: nowrap; padding-inline: 12px; } }
+.side .field + :is(.check, .checks) { margin-top: 12px; }
+.side :not(.checks) > .check + .check { margin-top: 8px; }
+#aSource + * { margin-top: 12px; }
+#trlBox .grid2 + .doneacts { margin-top: 10px; }

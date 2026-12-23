@@ -79,3 +79,17 @@ $$('[data-goto]').forEach(b => b.addEventListener('click', () => $(`.tab[data-ta
 addEventListener('resize', () => pathInputs.forEach(pathTail));
 document.fonts.ready.then(() => pathInputs.forEach(pathTail));
 uiSync();
+
+// SRT -> Text starts with the subtitles that are open in Cut Audio, until another file is chosen there.
+let textAuto = '';
+$('.tab[data-tab="text"]').addEventListener('click', () => {
+  const el = $('#tSrt'), now = state.loaded.srtPath, has = el.value.trim();
+  if (now && now !== has && (!has || has === textAuto)) { textAuto = el.value = now; el.dispatchEvent(new Event('change', { bubbles: true })); }
+  else if (has && !$('#tOut').value) convert();
+});
+// A click on the name of a field goes to the field (and screen readers read it).
+$$('label:not([for])').forEach(l => {
+  if (l.querySelector('input,select,textarea')) return;
+  const n = l.nextElementSibling, c = n && (n.matches('input,select,textarea') ? n : n.matches('.field') ? $('input,select,textarea', n) : null);
+  if (c && c.id) l.htmlFor = c.id;
+});

@@ -86,7 +86,7 @@ async function shAutoStart() {
 async function shAutoChecked() {        // "Check my words": wait for the answer and leave time to read it
   const run = sh.auto, m = shMine();
   if (!m || !m.check) return shAutoNext(500);
-  if (m.check.wait) { fvSync(); await Promise.race([m.check.wait, new Promise(r => setTimeout(r, 20000))]); }
+  if (m.check.wait) { fvSync(); await Promise.race([m.check.wait, new Promise(r => setTimeout(r, 90000))]); }
   if (sh.auto === run) shAutoNext(m.check.words ? 2500 : 500);
 }
 function shAutoNext(pause) {

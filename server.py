@@ -25,6 +25,7 @@ import nt_export
 import settings
 import speech
 import srt_parser
+import storage
 import text_tools
 import transcribe
 import vocab
@@ -409,7 +410,7 @@ def api_save_srt(b):
 def _write_srt(dst: Path, blocks: list):
     tmp = dst.with_name(dst.name + ".part")
     tmp.write_text("\n".join(blocks), encoding="utf-8")
-    os.replace(tmp, dst)
+    storage.replace(tmp, dst)
 
 
 def api_retime(b):
@@ -455,7 +456,7 @@ def api_save_text(b):
     dst = out_dir / (stem + ".txt")
     tmp = dst.with_name(dst.name + ".part")
     tmp.write_text(text + "\n", encoding="utf-8")
-    os.replace(tmp, dst)
+    storage.replace(tmp, dst)
     return {"path": str(dst)}
 
 
@@ -522,7 +523,7 @@ def api_session_save(b):
     data = {"app": "Sub Studio", "kind": "session", "version": 1, **data}
     tmp = p.with_name(p.name + ".part")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    storage.replace(tmp, p)
     return {"path": str(p)}
 
 

@@ -26,6 +26,7 @@ import words as wordtimes
 import audio_tools
 import exporter
 import srt_parser
+import storage
 import text_tools
 
 MODEL_ID = 1733200000734         # fixed, so every deck shares the same note type (bump when FIELDS change)
@@ -381,7 +382,7 @@ def build_apkg(out_path: Path, deck_name: str, deck_id: int, notes: list, opts: 
                     z.write(path, str(len(media)))
                     media[str(len(media))] = name
             z.writestr("media", json.dumps(media))
-        os.replace(tmp_out, out_path)
+        storage.replace(tmp_out, out_path)
 
 
 # ---------------------------------------------------------------- stand-alone HTML deck
@@ -752,7 +753,7 @@ def build_html(out_path: Path, deck_name: str, notes: list, opts: dict) -> None:
     page = HTML_PAGE.replace("__FONTS__", fonts).replace("__TITLE__", html.escape(deck_name)).replace("__DATA__", data_js)
     tmp_out = out_path.with_name(out_path.name + ".part")
     tmp_out.write_text(page, encoding="utf-8")
-    os.replace(tmp_out, out_path)
+    storage.replace(tmp_out, out_path)
 
 
 # ---------------------------------------------------------------- saved clips folder
@@ -841,17 +842,12 @@ _decks_lock = threading.Lock()
 
 
 def load_decks() -> list:
-    try:
-        data = json.loads(DECKS_FILE.read_text(encoding="utf-8"))
-        return [d for d in data if isinstance(d, dict) and d.get("id") and d.get("name")]
-    except (OSError, ValueError):
-        return []
+    data = storage.read_json(DECKS_FILE, [])
+    return [d for d in data if isinstance(d, dict) and d.get("id") and d.get("name")] if isinstance(data, list) else []
 
 
 def _save_decks(decks: list) -> None:
-    tmp = DECKS_FILE.with_name(DECKS_FILE.name + ".part")
-    tmp.write_text(json.dumps(decks, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, DECKS_FILE)
+    storage.write_json(DECKS_FILE, decks, 2)
 
 
 def remember_deck(entry: dict, cards: int = 0) -> None:

@@ -719,6 +719,7 @@ $('#dMake').onclick = async () => {
 let trlLoaded = false, trlJob = null;
 async function trlInit() {
   if (trlLoaded) return;
+  $('#trlSrc').innerHTML = $('#trlTgt').innerHTML = '<option value="">Loading…</option>';
   try {
     const st = await api('/api/tr/status', {});
     const opts = st.nllb.langs.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
@@ -732,6 +733,7 @@ async function trlInit() {
 $('#trlBox').addEventListener('toggle', () => { if ($('#trlBox').open) trlInit(); });
 $('#trlGo').onclick = async () => {
   if (!$('#srtPath').value.trim()) return toast('Choose the first subtitle first.');
+  if (!trlLoaded) return toast('The languages are still loading. Try again in a moment.', 'warn');
   if (!(await ensureSaved())) return;
   const forSrt = $('#srtPath').value.trim();
   const py = $('#trPython') ? $('#trPython').value : '';

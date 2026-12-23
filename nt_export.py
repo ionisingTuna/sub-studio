@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import csv
 import io
-import os
 import tempfile
 import threading
 import uuid
@@ -22,6 +21,7 @@ import audio_tools
 import exporter
 import naming
 import srt_parser
+import storage
 import text_tools
 
 
@@ -94,6 +94,6 @@ def _run(job: dict, p: dict) -> None:
             job["audio"] = len(clips)
         else:
             part.write_bytes(data)
-    os.replace(part, out)
+    storage.replace(part, out)
     job["output"], job["files"], job["count"] = str(out), [out.name], len(rows)
     job["done"] = job["total"]

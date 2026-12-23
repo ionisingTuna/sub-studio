@@ -20,6 +20,7 @@ import audio_tools
 import exporter
 import naming
 import srt_parser
+import storage
 import text_tools
 
 RATE = 24000                       # mono 16-bit: plenty for speech, small files
@@ -111,7 +112,7 @@ def _run(job: dict, p: dict) -> None:
             part = out_dir / (stem + ".part.mp3")
             audio_tools._ffmpeg(["-i", str(wav_path), "-c:a", "libmp3lame", "-q:a", "5",
                                  "-metadata", f"title={stem}", "-metadata", "genre=Speech", str(part)])
-            os.replace(part, out)
+            storage.replace(part, out)
         (out_dir / (stem + ".lrc")).write_text("\n".join(lrc) + "\n", encoding="utf-8")
         job["output"], job["lrc"] = str(out), str(out_dir / (stem + ".lrc"))
         job["files"] = [out.name]

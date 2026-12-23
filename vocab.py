@@ -1,21 +1,18 @@
 """Known-word lists per language (for the Vocabulary tab). Stored in known_words.json (git-ignored)."""
 from __future__ import annotations
 
-import json
-import os
 import threading
 from pathlib import Path
+
+import storage
 
 KNOWN_FILE = Path(__file__).resolve().parent / "known_words.json"
 _lock = threading.Lock()
 
 
 def _load() -> dict:
-    try:
-        data = json.loads(KNOWN_FILE.read_text(encoding="utf-8"))
-        return {str(k): [str(w) for w in v] for k, v in data.items() if isinstance(v, list)}
-    except (OSError, ValueError, AttributeError):
-        return {}
+    data = storage.read_json(KNOWN_FILE, {})
+    return {str(k): [str(w) for w in v] for k, v in data.items() if isinstance(v, list)} if isinstance(data, dict) else {}
 
 
 def known(lang: str, add=(), remove=()) -> dict:
@@ -28,7 +25,5 @@ def known(lang: str, add=(), remove=()) -> dict:
             words |= {w.strip().lower()[:60] for w in add if str(w).strip()}
             words -= {w.strip().lower() for w in remove}
             data[lang] = sorted(words)
-            tmp = KNOWN_FILE.with_name(KNOWN_FILE.name + ".part")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(tmp, KNOWN_FILE)
+            storage.write_json(KNOWN_FILE, data)
         return {"words": sorted(words), "langs": sorted(set(data) | {lang})}
