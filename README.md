@@ -1,12 +1,12 @@
-<p align="center"><img src="static/logo.png" width="96" alt=""></p>
+<p align="center"><img src="static/logo.png" width="96" alt="Sub Studio logo"></p>
 <h1 align="center">Sub Studio</h1>
-<p align="center"><b>Turn any video or recording into listening practice.</b><br>
-It writes the subtitles, cuts the audio sentence by sentence, and builds Anki decks from the real voices.</p>
+<p align="center"><b>Learn a language from real speech.</b><br>
+Turn any video or audio into subtitles, sentence clips, shadowing practice and Anki flashcards with the original voices.</p>
 <p align="center"><a href="https://github.com/mjbahonar/sub-studio/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="GUIDE.fa.md">راهنمای فارسی</a></p>
 
-![Cut Audio: every subtitle with its translation, ready to play, tick and export](docs/cut.png)
+![Sub Studio cuts audio by SRT subtitles: every sentence with its translation, ready to play and export](docs/cut.png)
 
-Sub Studio runs on your own computer and opens in your browser. It is free, needs no account, and the app itself is plain Python with nothing to install.
+Sub Studio is a free, open-source language learning app for listening and pronunciation. It works with any language Whisper can transcribe, or any subtitles you already have. It runs on your own computer, opens in your browser and needs no account.
 
 ## How it works
 
@@ -28,7 +28,7 @@ Sub Studio runs on your own computer and opens in your browser. It is free, need
 
 | Anki card, dark | Web page with all cards |
 |---|---|
-| ![Anki card preview](docs/anki-dark.png) | ![HTML deck](docs/html-deck.png) |
+| ![Anki flashcard with audio, sentence and translation](docs/anki-dark.png) | ![Flashcards with audio on a single web page](docs/html-deck.png) |
 
 - Audio on the front, sentence and translation on the back. Or show the sentence first, or type what you hear (**dictation**) and see each mistake.
 - Tags, sub-decks, card order and a fixed line of text with links. Build the same deck again and Anki updates the cards instead of doubling them.
@@ -44,7 +44,7 @@ Sub Studio runs on your own computer and opens in your browser. It is free, need
 
 | Transcribe | Edit on the waveform |
 |---|---|
-| ![Transcribe](docs/transcribe.png) | ![Subtitle editor](docs/editor.png) |
+| ![Transcribing audio to SRT subtitles with Whisper](docs/transcribe.png) | ![Subtitle editor with waveform](docs/editor.png) |
 
 - Drag the start and end on the waveform, split, merge, delete, undo. Your original file is never changed.
 - Add a **second subtitle** in another language. The two are paired by time, even when their lines don't match.
