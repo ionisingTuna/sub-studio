@@ -161,6 +161,11 @@ function knownBtns(form) {
     <button class="btn sm ${c ? 'on' : ''}" data-act="card" title="Words tab: make a card for this word">${c ? 'Card ✓' : '+ Card'}</button></div>`;
 }
 const copyBtn = (w) => `<button class="wc-copy" data-act="copy" data-w="${esc(w)}" title="Copy “${esc(w)}”" aria-label="Copy the word"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>`;
+// All meanings of a headword in a few words, so that none of them is hidden behind a button
+function lemGloss(l) {
+  const t = [...new Set(l.meanings.map(m => m.gloss_en || (dictFa() ? m.gloss_fa : '')).filter(Boolean))].join(' / ');
+  return t.length > 70 ? t.slice(0, 68).trim() + '…' : t;
+}
 function drawWord() {
   const el = $('#wcard'); if (!D.card) return;
   const { data, i } = D.card, L = data.lemmas[i], form = data.key;
@@ -180,7 +185,7 @@ function drawWord() {
       <div><div class="wc-word">${L.article ? `<span class="wc-art">${esc(L.article)}</span> ` : ''}${esc(L.headword)}${copyBtn(L.headword)}</div><div class="wc-sub">${[L.pron, L.cls_en].filter(Boolean).map(esc).join(' · ')}</div></div></div>${knownBtns(form)}</div>
     ${lbl ? `<div class="wc-form"><b>${esc(data.word)}</b> is the <b>${esc(lbl.label_en || 'a')}</b> form of <b>${esc(L.headword)}</b> <span class="muted">(${esc(lbl.label)})</span></div>`
       : data.key !== L.key ? `<div class="wc-form"><b>${esc(data.word)}</b> → <b>${esc(L.headword)}</b></div>` : ''}
-    ${data.lemmas.length > 1 ? `<div class="wc-alt"><span class="muted">“${esc(data.word)}” can be:</span>${data.lemmas.map((l, j) => `<button class="chip ${j === i ? 'on' : ''}" data-act="pick" data-i="${j}">${esc(l.headword)} <small>${esc(l.cls_en)}</small></button>`).join('')}</div>` : ''}
+    ${data.lemmas.length > 1 ? `<div class="wc-alt"><span class="muted">“${esc(data.word)}” can be:</span>${data.lemmas.map((l, j) => `<button class="chip ${j === i ? 'on' : ''}" data-act="pick" data-i="${j}">${esc(l.headword)} <small>${esc(l.cls_en)}${lemGloss(l) ? ' · ' + esc(lemGloss(l)) : ''}</small></button>`).join('')}</div>` : ''}
     <ol class="wc-means">${L.meanings.map(m => `<li><div class="wc-gloss">${esc(m.gloss_en || '–')}${m.cls_en && m.cls_en !== L.cls_en ? ` <span class="chip">${esc(m.cls_en)}</span>` : ''}</div>${faLine(m.gloss_fa)}${wItems(m)}</li>`).join('')}</ol>
     ${L.tables.length ? `<details class="wc-forms"><summary>Word forms</summary>${L.tables.map((t, j) => { const m = L.meanings.find(x => x.table === j) || L.meanings[0]; return `<div class="wc-table" data-f="${esc(L.file)}" data-e="${esc(m.id)}">${t}</div>`; }).join('')}</details>` : ''}`;
 }

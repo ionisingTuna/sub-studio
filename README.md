@@ -20,9 +20,11 @@ Sub Studio is a free, open-source language learning app for listening and pronun
 
 ![One by one: repeat, slow down, record yourself and compare](docs/one-by-one.png)
 
-**One by one** shows a single subtitle in large type. For **shadowing**, let it repeat with enough silence to say the sentence yourself, slow it down to half speed, record your voice and hear the original and yourself back to back. Both waveforms sit on the same time scale, so you see where your rhythm differs.
+**One by one** shows a single subtitle in large type. For **shadowing**, let it repeat with enough silence to say the sentence yourself, slow it down to half speed, record your voice (it stops by itself about a second after you do) and hear the original and yourself back to back. Both waveforms sit on the same time scale, so you see where your rhythm differs.
 
 **Hands-free** does it all by itself: you listen, you speak, you hear yourself, and it moves on to the next sentence. The recording ends when you stop talking.
+
+**Check my words** lets Whisper write down what it heard in your recording: right words turn green, nearly right ones amber and wrong ones red, each with what was heard below it. Words it cannot make out in the original either stay grey. It runs on your computer and checks the words, not the accent.
 
 ### Make cards from real speech
 
@@ -89,7 +91,7 @@ Everything else works without these. The app tells you when one is missing.
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Downloading from a link | **Install** button in the Transcribe tab |
 | Lexin dictionary files | Norwegian dictionary | From my [Anki Card Generator](https://github.com/mjbahonar/Anki-Card-Generator); choose the folder in Settings |
 
-Models download once and then work offline: Whisper *small* is about 480 MB, the NLLB translation model about 620 MB. An NVIDIA card makes Whisper faster but is not required.
+Models download once and then work offline: Whisper *small* is about 480 MB, the NLLB translation model about 620 MB. The Transcribe tab has a Download button for each Whisper model, and *Models folder* lets Sub Studio share its models with [Sentence Lab](https://github.com/mjbahonar/sentence-lab). An NVIDIA card makes Whisper faster but is not required.
 
 ## File formats
 
@@ -110,6 +112,7 @@ Press <kbd>?</kbd> in the app to see them all. The most useful ones, in **One by
 | <kbd>Enter</kbd> | Tick / untick | <kbd>V</kbd> | Record yourself |
 | <kbd>E</kbd> | Edit | <kbd>C</kbd> | Compare |
 | <kbd>H</kbd> | Hide the text | <kbd>A</kbd> | Hands-free |
+| <kbd>K</kbd> | Check my words | | |
 
 ## Privacy
 

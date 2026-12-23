@@ -11,25 +11,28 @@ function fvOpen(id) {
   const vis = visibleIds();
   if (id === undefined || id === null) id = vis.includes(fv.id) ? fv.id : (vis.includes(state.playing) ? state.playing : vis[0]);
   if (id === undefined) return toast('No subtitle matches the filter.', 'warn');
+  if (fvEditing() && state.cues.some(c => c.id === ed.id) && arguments.length === 0) id = ed.id;
   $('#focusView').classList.remove('hidden');
   $('#fvOpen').classList.add('on');
   fvGo(id, false);
 }
-function fvClose() {                    // the text box is dropped here; the user's own Close keeps it (fvLeave)
-  fvEditEnd(); shRecStop(); shStop();
+function fvClose() {
+  shRecStop(); shStop(); shMicOff();
+  if (fvEditing()) closeEditor();
   $('#focusView').classList.add('hidden');
   $('#fvOpen').classList.remove('on');
   if (!player.paused) player.playbackRate = 1;                 // the slower speed is only for this view
   $$('#list .row.cur').forEach(r => r.classList.remove('cur'));
 }
 function fvGo(id, autoplay = true) {
-  if (fv.editing && id !== fv.id && !fvEditSave()) return;      // an empty text: stay here
   shRecStop(); shStop();
   fv.id = id;
   if (typeof sessTouch === 'function') sessTouch();
+  if (fvEditing()) openEditor(id);                              // go on editing there
   fvRefresh();
   const row = state.rows[id];
   if (row) row.scrollIntoView({ block: 'nearest' });
+  shAhead();
   if (autoplay && $('#fvAuto').checked && state.audioOk) {
     const c = fvCue();
     if (c) { if (state.playing === c.id) player.pause(); play(c); }
@@ -46,7 +49,7 @@ function fvRefresh() {
   if (!fvOpenNow()) return;
   let c = fvCue();
   const vis = visibleIds();
-  if (!c || (!vis.includes(c.id) && !fv.editing)) {            // while editing, a filter does not take the subtitle away
+  if (!c || (!vis.includes(c.id) && ed.id !== c.id)) {            // while editing, a filter does not take the subtitle away
     if (!vis.length) return fvClose();
     const at = c ? state.cues.indexOf(c) : fv.at || 0;         // go on from the same place in the list
     shRecStop(); shStop();                                     // another subtitle: nothing of the old one goes on
@@ -64,8 +67,11 @@ function fvRefresh() {
   $('#fvText').innerHTML = typeof dictHtml === 'function' ? dictHtml(t) : esc(t);
   const t2 = c.text2 ? cleanText(c.text2) : '';
   $('#fvText2').textContent = t2;
-  $('#fvText2').hidden = !t2 || !!fv.editing;
-  $('#fvText').hidden = !!fv.editing;
+  $('#fvText2').hidden = !t2 || fvEditing();
+  $('#fvText').hidden = fvEditing();
+  $('#focusView').classList.toggle('editing', fvEditing());
+  $('#fvEditBtn').classList.toggle('on', fvEditing());
+  $('#fvEditBtn').innerHTML = fvEditing() ? '&#10003; Done' : '&#9998; Edit';
   $('#fvPrev').disabled = i <= 0;
   $('#fvNext').disabled = i >= vis.length - 1;
   fvSync();
@@ -80,52 +86,17 @@ function fvSync() {
   shSync();
 }
 
-// ---- edit the text (both lines) right here; kept like the editor's edits (Save SRT / session)
-const fvEditing = () => !!fv.editing;
+// ---- edit: the editor (editor.js: waveform, start / end, split, merge, both lines) opens right here
+const fvEditing = () => ed.id !== null;
 function fvEditStart() {
-  const c = fvCue(); if (!c) return;
-  closeEditor();                                               // one place to edit at a time
-  fv.editing = true;
-  $('#fvEditText').value = c.text; $('#fvEditText2').value = c.text2 || '';
-  $('#fvEdit').classList.remove('hidden'); $('#fvText').hidden = true; $('#fvText2').hidden = true;
-  $('#fvEditBtn').classList.add('on');
-  if (sh.auto) { player.pause(); shStop(); }
-  fvSync();
-  $('#fvEditText').focus();
+  if (!fvCue()) return;
+  player.pause();
+  openEditor(fv.id, true);
 }
-function fvEditEnd() {
-  if (!fv.editing) return;
-  fv.editing = false;
-  $('#fvEdit').classList.add('hidden'); $('#fvText').hidden = false;
-  $('#fvEditBtn').classList.remove('on');
-  fvRefresh();
-}
-// true = done (saved or nothing to save)
-function fvEditSave() {
-  const c = fvCue(); if (!c || !fv.editing) { fvEditEnd(); return true; }
-  const t = $('#fvEditText').value.replace(/\r\n/g, '\n').trim(), t2 = $('#fvEditText2').value.replace(/\r\n/g, '\n').trim();
-  if (!t) { toast('The subtitle text cannot be empty (use Delete in the editor to remove a subtitle).', 'warn'); $('#fvEditText').focus(); return false; }
-  const ch1 = t !== c.text.trim(), ch2 = t2 !== (c.text2 || '').trim();
-  if (ch1 || ch2) edSnap();
-  if (ch1) c.text = t;
-  if (ch2) c.text2 = t2;
-  if (ch1 || ch2) { updateRow(c); markDirty(ch2); toast('Edited — “Save SRT” writes it to a file (or save the session).', 'ok'); }
-  fvEditEnd();
-  return true;
-}
-// Something else begins (another file, session, the editor, saving): keep what was typed, except an empty text.
-function fvCommit() { if (fv.editing && $('#fvEditText').value.trim()) fvEditSave(); else fvEditEnd(); }
-const fvLeave = () => { if (!fv.editing || fvEditSave()) fvClose(); };
-$('#fvEditBtn').onclick = () => (fvEditing() ? fvEditSave() : fvEditStart());
-$('#fvEditSave').onclick = fvEditSave;
-$('#fvEditCancel').onclick = fvEditEnd;
-$('#fvEdit').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fvEditSave(); }
-  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fvEditEnd(); }
-});
+$('#fvEditBtn').onclick = () => (fvEditing() ? closeEditor() : fvEditStart());
 
-$('#fvOpen').onclick = () => (fvOpenNow() ? fvLeave() : fvOpen());
-$('#fvClose').onclick = fvLeave;
+$('#fvOpen').onclick = () => (fvOpenNow() ? fvClose() : fvOpen());
+$('#fvClose').onclick = fvClose;
 $('#fvPrev').onclick = () => fvMove(-1);
 $('#fvNext').onclick = () => fvMove(1);
 $('#fvPlay').onclick = () => {
@@ -156,6 +127,6 @@ document.addEventListener('keydown', e => {
   else if (e.key === ' ') { e.preventDefault(); $('#fvPlay').click(); }
   else if (e.key === 'Enter') { e.preventDefault(); toggle(fv.id, false); }
   else if (e.code === 'KeyE') { e.preventDefault(); fvEditStart(); }
-  else if (e.key === 'Escape') fvLeave();
+  else if (e.key === 'Escape') fvClose();
   else if (shKey(e)) e.preventDefault();
 });

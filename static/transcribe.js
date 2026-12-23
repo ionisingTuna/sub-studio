@@ -39,6 +39,9 @@ async function trLoadStatus(fresh) {
     ms.appendChild(o);
   });
   ms.value = st.models.some(m => m.name === wantModel) ? wantModel : 'small';
+  if (document.activeElement !== $('#trModels')) $('#trModels').value = st.models_folder_set ? st.models_folder : '';
+  $('#trModels').placeholder = st.models_folder || 'Hugging Face cache';
+  trModelRow();
   const ps = $('#trPython'), wantPy = trStore.get('trPython', '');
   ps.innerHTML = '';
   st.pythons.forEach(p => {
@@ -74,8 +77,22 @@ function trUpdateEnv() {
 $('#trPython').addEventListener('change', trUpdateEnv);
 $('#trRefresh').onclick = () => trLoadStatus(true);
 $('#trInstallWhisper').onclick = () => trInstall('whisper');
+// a model that is not on this computer yet: Start downloads it on first use, this button does it now
+function trModelRow() { if (tr.status) $('#trModelRow').hidden = tr.status.cached.includes($('#trModel').value); }
+$('#trModel').addEventListener('change', trModelRow);
+$('#trGetModel').onclick = async () => {
+  if (trBusy()) return;
+  try { trWatch((await api('/api/tr/model', { model: $('#trModel').value, python: $('#trPython').value })).job); } catch (e) { toast(e.message); }
+};
+$('#trModels').addEventListener('change', async () => {
+  try { await api('/api/tr/models_folder', { folder: $('#trModels').value }); toast('Models folder saved.', 'ok'); } catch (e) { toast(e.message); }
+  trLoadStatus();
+});
 
+// one job at a time: a second one would hide the progress of the first
+function trBusy() { if ($('#trStart').disabled) toast('Wait until the current job is finished.', 'warn'); return $('#trStart').disabled; }
 async function trInstall(what) {
+  if (trBusy()) return;
   const name = what === 'whisper' ? 'faster-whisper' : 'yt-dlp';
   if (!confirm(`Install / update ${name} with pip${what === 'whisper' ? ' into ' + $('#trPython').value : ''}?\nThis downloads it from PyPI (internet needed).`)) return;
   try {

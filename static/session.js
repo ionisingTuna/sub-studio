@@ -153,7 +153,6 @@ function sessTouch() {
 // Before something else replaces the current work. Writes the last changes to its own session file, or asks.
 // override = field values from before the change. false = the user wants to stay.
 function sessLeave(ask, override) {
-  if (typeof fvCommit === 'function') fvCommit();        // text still being typed in One by one
   if (sess.path && sessAuto()) {
     if (sess.changed && !sessBroken()) sessWrite(sess.path, true, override).catch(e => toast('Session not saved: ' + e.message));
     return true;

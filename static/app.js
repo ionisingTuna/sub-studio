@@ -81,7 +81,7 @@ function emptyList() {
   if (typeof uiSync === 'function') uiSync();                     // the start screen, ui.js
 }
 async function loadSubs() {
-  if (typeof fvCommit === 'function') { fvCommit(); shRecStop(); shStop(); }
+  if (typeof shStop === 'function') { shRecStop(); shStop(); }
   const srt = $('#srtPath').value.trim(), seq = ++state.loadSeq;
   if (state.dirty) {
     if (!confirm('Discard your unsaved subtitle edits?')) {       // keep what is loaded, and show its files again

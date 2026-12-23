@@ -28,7 +28,6 @@ function edUndoBtn() { $('#edUndo').disabled = $('#undoEdit').disabled = !ed.und
 function edUndo() {
   const s = ed.undo.pop();
   if (!s) return;
-  if (typeof fvEditEnd === 'function') fvEditEnd();
   state.cues.splice(0, state.cues.length, ...s.cues);          // same array: the Words tab keeps its chosen words
   state.selected = new Set(s.selected);
   if (typeof fv !== 'undefined') fv.id = s.fv;
@@ -67,16 +66,20 @@ const renumber = () => state.cues.forEach((c, i) => { c.index = i + 1; });
 
 // Without audio the text can still be edited; the waveform and Play are hidden.
 function openEditor(id, focus) {
-  if (typeof fvCommit === 'function') { fvCommit(); shRecStop(); shStop(); }         // one place to edit at a time
+  shRecStop(); shStop();
   if (ed.id !== null && !player.paused && state.playing === ed.id && id !== ed.id) player.pause();
   ed.id = id; ed.playhead = null; ed.drag = null;
   const c = edCue(); if (!c) return closeEditor();
+  const box = $('#editor'), view = fvOpenNow();                 // inside One by one while that is open, else above the list
+  if (view && box.parentElement !== $('#fvSlot')) $('#fvSlot').append(box);
+  if (!view && box.parentElement === $('#fvSlot')) $('#focusView').before(box);
   $$('.row.editing').forEach(r => r.classList.remove('editing'));
   $('#editor').classList.remove('hidden'); $('#editor').classList.toggle('noaudio', !state.audioOk);
   if (state.rows[id]) { state.rows[id].classList.add('editing'); state.rows[id].scrollIntoView({ block: 'nearest' }); }
   $('#edTitle').textContent = '#' + c.index;
   $('#edText').value = c.text; $('#edText2').value = c.text2 || '';
   $('#edPrev').disabled = !edNear(-1); $('#edNext').disabled = !edNear(1); $('#edMerge').disabled = edIdx() === state.cues.length - 1;
+  if (view) { fv.id = id; fvRefresh(); }
   edView(); edUndoBtn();
   if (focus) { const t = $('#edText'); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length); }
 }
@@ -102,6 +105,7 @@ function closeEditor() {
   if (ed.id !== null && !player.paused && state.playing === ed.id) player.pause();
   ed.id = null; ed.drag = null; $('#editor').classList.add('hidden');
   $$('.row.editing').forEach(r => r.classList.remove('editing'));
+  fvRefresh();
 }
 
 // ---- drawing
@@ -269,7 +273,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target instanceof Element && e.target.closest('input:not([type=checkbox]), textarea, select');
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ' && !typing && ed.undo.length) { e.preventDefault(); edUndo(); return; }
   if (ed.id === null) return;
-  if (e.key === 'Escape') { e.preventDefault(); closeEditor(); }
+  if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeEditor(); }
   else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); edMove(1); }
   else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); edMove(-1); }
   else if (e.ctrlKey && e.key === ' ') { e.preventDefault(); $('#edPlay').click(); }
@@ -279,7 +283,6 @@ document.addEventListener('keydown', (e) => {
 // The file is read again after saving, so ids change: ticks, chosen words, the open subtitle move along by position
 // (the server writes the cues in time order without empty ones).
 async function saveSrt() {
-  if (typeof fvCommit === 'function') fvCommit();
   const kept = state.cues.filter(c => c.text.trim() && c.end > c.start).sort((a, b) => a.start - b.start);
   const left = state.cues.length - kept.length, was = { ed: ed.id, fv: typeof fv !== 'undefined' ? fv.id : null };
   const words = typeof vocab !== 'undefined' ? { focus: { ...vocab.focus }, off: new Set(vocab.iplusOff) } : null;

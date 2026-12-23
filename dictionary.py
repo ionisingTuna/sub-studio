@@ -427,6 +427,17 @@ def _nb_texts(e):
     return {(i["kind"], i.get("nb")) for i in e["items"] if i.get("nb")}
 
 
+def _gloss_en(e):
+    """The English meaning; without one (some words live only in expressions) the English explanation or expression."""
+    if e["gloss"].get("en"):
+        return e["gloss"]["en"]
+    for kind in ("forklaring", "tilleggsforklaring", "uttrykk", "sammensetning", "eksempel"):
+        for i in e["items"]:
+            if i["kind"] == kind and i.get("en"):
+                return i["en"] if kind.endswith("forklaring") or not i.get("nb") else "%s: %s" % (i["nb"], i["en"])
+    return ""
+
+
 def _lemma(db, fname, key, hits, form=None, first_only=False):
     """One headword with all its meanings (English entries, Persian added from the matching Persian entry).
     first_only: only the main meaning (enough for word lists, much faster)."""
@@ -448,7 +459,7 @@ def _lemma(db, fname, key, hits, form=None, first_only=False):
         sigs.add(sig)
         ids.append(h[0])
         m = {"id": h[0], "cls": e["cls"], "cls_en": e["cls_en"], "article": e["article"], "pron": e["pron"],
-             "gloss_en": e["gloss"].get("en", ""), "gloss_fa": e["gloss"].get("fa", ""),
+             "gloss_en": _gloss_en(e), "gloss_fa": e["gloss"].get("fa", ""),
              "cls_fa": e["cls_t"].get("fa", ""), "items": [dict(i) for i in e["items"]], "table": None, "forms": e["forms"]}
         same = [(fh, fe) for fh, fe in fa_parsed if fe and fh[4] == h[4]]
         if same:
@@ -469,6 +480,16 @@ def _lemma(db, fname, key, hits, form=None, first_only=False):
         meanings.append(m)
         if first_only and (m["gloss_en"] or m["gloss_fa"]):
             break                                   # a word list only needs the first meaning that has a translation
+    if not first_only:                              # meanings that only the Persian dictionary has
+        seen = {m["gloss_fa"] for m in meanings}
+        for h, e in fa_parsed:
+            fa_gloss = e["gloss"].get("fa", "") if e else ""
+            if fa_gloss and h[0] not in ids and fa_gloss not in seen:
+                seen.add(fa_gloss)
+                ids.append(h[0])
+                meanings.append({"id": h[0], "cls": e["cls"], "cls_en": e["cls_en"], "article": e["article"], "pron": e["pron"],
+                                 "gloss_en": "", "gloss_fa": fa_gloss, "cls_fa": e["cls_t"].get("fa", ""),
+                                 "items": [dict(i) for i in e["items"]], "table": None, "forms": e["forms"]})
     if not meanings:
         return None
     first = meanings[0]

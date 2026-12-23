@@ -21,6 +21,7 @@ from pathlib import Path
 import audio_tools
 import exporter
 import naming
+import settings
 import srt_parser
 import text_tools
 
@@ -122,6 +123,33 @@ def _ytdlp_cmd():
     return _ytdlp_choice()[0]
 
 
+def models_folder() -> str:
+    """Folder with one sub-folder per Whisper model (settings.json `models_folder`), else that of Sentence Lab when it
+    is next to this app, so both share one copy. "" = only the Hugging Face cache."""
+    own = settings.get("models_folder")
+    if own:
+        return own
+    try:
+        return next((str(d / "models") for d in sorted(HERE.parent.iterdir())
+                     if (d / "sentence_lab" / "config.py").is_file() and (d / "models").is_dir()), "")
+    except OSError:
+        return ""
+
+
+def set_models_folder(folder: str) -> None:
+    folder = folder.strip().strip('"')
+    if folder and not os.path.isdir(folder):
+        raise ValueError("This folder does not exist.")
+    settings.put("models_folder", folder)
+
+
+def model_path(name: str) -> str:
+    """What faster-whisper gets: the model's folder, or its name (Hugging Face cache, downloaded when missing)."""
+    base = models_folder()
+    p = os.path.join(base, name) if base else ""
+    return p if p and os.path.isfile(os.path.join(p, "model.bin")) else name
+
+
 def cached_models() -> list:
     hub = Path(os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE")
                or Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
@@ -129,7 +157,7 @@ def cached_models() -> list:
     for name, _, _ in MODELS:
         repo = MODEL_REPOS.get(name, f"Systran--faster-whisper-{name}")
         snaps = hub / f"models--{repo}" / "snapshots"
-        if snaps.is_dir() and any((s / "model.bin").exists() for s in snaps.iterdir()):
+        if model_path(name) != name or snaps.is_dir() and any((s / "model.bin").exists() for s in snaps.iterdir()):
             have.append(name)
     return have
 
@@ -140,6 +168,7 @@ def status(fresh=False) -> dict:
     return {"pythons": pys, "ytdlp": cmd is not None, "ytdlp_version": ver,
             "ytdlp_kind": "" if not cmd else ("python module" if len(cmd) > 1 else "yt-dlp.exe"), "ffmpeg": audio_tools.find_ffmpeg() is not None,
             "models": [{"name": n, "size": s, "note": t} for n, s, t in MODELS], "cached": cached_models(),
+            "models_folder": models_folder(), "models_folder_set": bool(settings.get("models_folder")),
             "nllb": {"cached": nllb_cached(), "langs": [[k, v[1]] for k, v in NLLB.items()]},
             "default_python": next((p["path"] for p in pys if p["whisper"]), sys.executable)}
 
@@ -277,7 +306,10 @@ def _whisper(job_id, job, p, media, share):
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = naming.unique_stem(out_dir, Path(media).stem, [".srt", ".words.json"] + ([".txt"] if p.get("save_txt") else []), False)
     out = str(out_dir / (stem + ".srt"))
-    args = {"media": media, "out": out, "model": p.get("model") or "small", "language": p.get("language") or "",
+    name = p.get("model") or "small"
+    model, base = model_path(name), models_folder()
+    to = os.path.join(base, name) if base and name not in cached_models() else ""      # a missing model is downloaded there
+    args = {"media": media, "out": out, "model": model, "to": to, "language": p.get("language") or "",
             "device": p.get("device") or "cpu", "vad": p.get("vad", True), "mode": p.get("mode") or "sentences",
             "max_dur": p.get("max_dur") or 12, "prompt": p.get("prompt") or "", "reference": p.get("reference") or "",
             "ffmpeg": audio_tools.find_ffmpeg() or ""}
@@ -335,6 +367,41 @@ def _whisper(job_id, job, p, media, share):
         txt = str(out_dir / (stem + ".txt"))
         Path(txt).write_text(text_tools.srt_to_text(cues, p.get("txt_options") or {}) + "\n", encoding="utf-8")
         job["txt"] = txt
+
+
+def get_model(p: dict) -> str:
+    """Download a Whisper model (user clicks a button): into the models folder, or the Hugging Face cache without one."""
+    job_id, job = _new_job("install")
+    name, base = p["model"], models_folder()
+
+    def run():
+        result = {}
+
+        def on_line(line):
+            if line.startswith("@@"):
+                result.update(json.loads(line[2:]))
+            else:
+                _log(job, line)
+        try:
+            size = next(s for n, s, _ in MODELS if n == name)
+            job["stage"] = f"Downloading {name} ({size})..."
+            args = {"get": name, "to": os.path.join(base, name) if base else ""}
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1")
+            _stream(job_id, job, [p["python"], "-u", str(WORKER), json.dumps(args)], on_line, env)
+            if job["cancelled"]:
+                raise RuntimeError("Cancelled.")
+            if not result.get("done"):
+                raise RuntimeError(result.get("error") or "The download stopped.")
+            job["stage"] = "Installed"
+            job["done"] = 1000
+        except Exception as e:
+            job["errors"].append(str(e))
+            job["stage"] = "Cancelled" if job["cancelled"] else "Failed"
+        finally:
+            job["finished"] = True
+
+    threading.Thread(target=run, daemon=True).start()
+    return job_id
 
 
 def install(p: dict) -> str:

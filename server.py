@@ -23,6 +23,7 @@ import exporter
 import naming
 import nt_export
 import settings
+import speech
 import srt_parser
 import text_tools
 import transcribe
@@ -306,8 +307,49 @@ def api_tr_translate(b):
                                          "device": b.get("device") if b.get("device") in ("cpu", "cuda") else "cpu"})}
 
 
+def api_tr_model(b):
+    if b.get("model") not in {m[0] for m in transcribe.MODELS}:
+        raise ApiError("Unknown model.")
+    py = _check_python(b.get("python"))
+    if not transcribe.probe_python(py)["whisper"]:
+        raise ApiError("Install faster-whisper first (Python for Whisper, below).")
+    return {"job": transcribe.get_model({"model": b["model"], "python": py})}
+
+
+def api_tr_models_folder(b):
+    try:
+        transcribe.set_models_folder(str(b.get("folder") or ""))
+    except ValueError as e:
+        raise ApiError(str(e))
+    return {"folder": transcribe.models_folder()}
+
+
 def api_tr_install(b):
     return {"job": transcribe.install({"what": b.get("what"), "python": _check_python(b.get("python"))})}
+
+
+def _speech_key(b):
+    try:
+        py = speech.python(_check_python(b["python"]) if b.get("python") else "")
+        return py, speech.choose(str(b.get("model") or "")), b.get("device") if b.get("device") in ("cpu", "cuda", "auto") else "cpu"
+    except RuntimeError as e:
+        raise ApiError(str(e))
+
+
+def api_speech_warm(b):
+    key = _speech_key(b)
+    speech.warm(key)
+    return {"model": key[1], "models": speech.models()}
+
+
+def api_speech_check(b):
+    pcm, start, end = str(b.get("pcm") or ""), max(0, _int(b.get("start"))) / 1000, _int(b.get("end")) / 1000
+    if not pcm and (not STATE["audio"] or not 0 < end - start <= 60):
+        raise ApiError("The recording is empty.")
+    try:
+        return speech.check(_speech_key(b), pcm, STATE["audio"] or "", start, end, bool(b.get("digits")))
+    except RuntimeError as e:
+        raise ApiError(str(e))
 
 
 def api_peaks(b):
@@ -565,7 +607,8 @@ ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name":
           "/api/anki/template": api_anki_template, "/api/anki/scan": api_anki_scan,
           "/api/anki/export": api_anki_export, "/api/anki/decks": api_anki_decks,
           "/api/tr/status": api_tr_status, "/api/tr/start": api_tr_start, "/api/tr/cancel": api_tr_cancel,
-          "/api/tr/install": api_tr_install, "/api/tr/translate": api_tr_translate, "/api/vocab/known": api_vocab_known,
+          "/api/tr/install": api_tr_install, "/api/tr/model": api_tr_model, "/api/tr/models_folder": api_tr_models_folder, "/api/tr/translate": api_tr_translate, "/api/vocab/known": api_vocab_known,
+          "/api/speech/warm": api_speech_warm, "/api/speech/check": api_speech_check,
           "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill,
           "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word, "/api/nt/export": api_nt_export,
           "/api/retime": api_retime, "/api/save_text": api_save_text,

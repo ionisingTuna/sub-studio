@@ -57,6 +57,7 @@
         <label class="check"><input type="checkbox" id="trDoWhisper" data-persist checked> Make subtitles with Whisper</label>
         <label>Model</label>
         <select id="trModel" data-persist></select>
+        <div class="envrow" id="trModelRow" hidden><span class="pillstate" id="trModelState">Not downloaded yet</span><button class="btn sm" id="trGetModel">Download</button></div>
         <div class="grid2">
           <div><label>Language</label>
             <input id="trLang" data-persist list="trLangs" placeholder="Auto detect" spellcheck="false">
@@ -84,6 +85,10 @@
         </div>
         <label>Hint words <small>(optional: names, spelling)</small></label>
         <input id="trPrompt" data-persist dir="auto" placeholder="e.g. names and places in the video" spellcheck="false">
+        <details class="adv"><summary>Models folder</summary>
+          <div class="field"><input id="trModels" placeholder="Hugging Face cache" spellcheck="false"><button class="btn" data-browse="folder" data-target="trModels">Browse</button></div>
+          <div class="note">One sub-folder per model. Sentence Lab and Sub Studio can share a folder. Downloads go here too; empty = found automatically.</div>
+        </details>
         <details class="adv"><summary>Python for Whisper</summary>
           <select id="trPython" data-persist></select>
           <div class="envrow"><span id="trWhisperState" class="pillstate">&hellip;</span><button class="btn sm" id="trInstallWhisper">Install faster-whisper</button><button class="btn sm" id="trRefresh" title="Check again">&#8635;</button></div>
@@ -328,17 +333,10 @@
       </div>
       <div id="focusView" class="focusview hidden">
         <div class="fv-head"><span class="fv-num" id="fvNum"></span><span class="fv-time" id="fvTime"></span><span class="spacer"></span>
-          <span class="fv-pos" id="fvPos"></span><button class="btn sm" id="fvEditBtn" title="Edit the text of this subtitle (E)">&#9998; Edit</button><button class="btn sm" id="fvClose" title="Close (Esc)">&#10005;</button></div>
+          <span class="fv-pos" id="fvPos"></span><button class="btn sm" id="fvEditBtn" title="Edit the sound (start, end, split, merge) and the text (E)">&#9998; Edit</button><button class="btn sm" id="fvClose" title="Close (Esc)">&#10005;</button></div>
         <div class="fv-text" id="fvText" dir="auto"></div>
         <div class="fv-text2" id="fvText2" dir="auto"></div>
-        <div class="fv-edit hidden" id="fvEdit">
-          <label for="fvEditText">Subtitle</label>
-          <textarea id="fvEditText" rows="2" dir="auto" spellcheck="false"></textarea>
-          <label for="fvEditText2">Second line <small>(translation)</small></label>
-          <textarea id="fvEditText2" rows="2" dir="auto" spellcheck="false" placeholder="Empty = no second line"></textarea>
-          <div class="fv-editbar"><button class="btn sm primary" id="fvEditSave">Save</button><button class="btn sm" id="fvEditCancel">Cancel</button>
-            <span class="count">Ctrl+Enter saves &middot; Esc cancels &middot; written to <code>name.edited.srt</code> with &ldquo;Save SRT&rdquo;</span></div>
-        </div>
+        <div id="fvSlot"></div>
         <div class="fv-bar">
           <button class="btn" id="fvPrev" title="Previous subtitle (&larr;)">&larr; Previous</button>
           <label class="check fv-sel" title="Select / deselect (Enter)"><input type="checkbox" id="fvSel"> Selected</label>
@@ -351,6 +349,9 @@
           <label class="check" title="Play this subtitle again and again, with time to say it (L)"><input type="checkbox" id="shRepeat" data-persist> Repeat</label>
           <label class="sh-f" id="shPauseBox" title="The silence between two repeats">Pause <select id="shPause" data-persist><option value="say" selected>time to say it</option><option value="0">none</option><option value="1">1 s</option><option value="2">2 s</option><option value="4">4 s</option></select></label>
           <label class="check" title="Listen first, read later: point at the text to see it (H)"><input type="checkbox" id="shBlind" data-persist> Hide text</label>
+          <label class="check" title="The recording ends by itself after about a second of silence"><input type="checkbox" id="shEnds" data-persist checked> Auto-stop</label>
+          <label class="check" title="After each recording Whisper writes down what it heard: right words green, nearly right ones amber, wrong ones red (K)"><input type="checkbox" id="shCheck" data-persist> Check my words</label>
+          <label class="sh-f" id="shModelBox" title="A larger model hears better but takes longer. Models come from the Transcribe tab." hidden>with <select id="shModel"></select></label>
           <span class="sh-rec">
             <span class="sh-auto"><button class="btn" id="shAuto" title="Listen, say it, hear yourself, then the next subtitle. The recording ends when you stop speaking. (A)"><span id="shAutoTxt">Hands-free</span></button><select id="shTimes" data-persist title="How often each subtitle" aria-label="How often each subtitle"><option value="1" selected>1&times; each</option><option value="2">2&times; each</option><option value="3">3&times; each</option><option value="5">5&times; each</option></select></span>
             <button class="btn" id="shRec" title="Record your voice for this subtitle (V). With headphones you can press Play meanwhile and speak along."><i class="dot"></i><span id="shRecTxt">Record</span></button>
@@ -362,6 +363,7 @@
           <span class="sh-lab">Original <small id="shMsO"></small></span><canvas id="shWaveO" title="Click to play from here"></canvas>
           <span class="sh-lab">You <small id="shMsM"></small></span><canvas id="shWaveM" title="Click to play from here"></canvas>
           <span class="sh-step" id="shStep" role="status"></span>
+          <span class="sh-lab sh-wlab" id="shWordsLab" hidden>Words <small id="shScore"></small></span><div class="sh-words" id="shWords" role="status" hidden></div>
         </div>
       </div>
       <div id="list" class="list"></div>
@@ -549,19 +551,21 @@
         <h4>Editor</h4><dl>
         <dt><kbd>Ctrl</kbd> <kbd>Space</kbd></dt><dd>Play / pause</dd>
         <dt><kbd>Alt</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Previous / next subtitle</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd>Done</dd>
         <dt><kbd>Esc</kbd></dt><dd>Close</dd></dl></section>
       <section><h4>One by one</h4><dl>
         <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Previous / next</dd>
         <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
         <dt><kbd>Enter</kbd></dt><dd>Tick / untick</dd>
-        <dt><kbd>E</kbd></dt><dd>Edit both lines</dd>
+        <dt><kbd>E</kbd></dt><dd>Edit sound and text</dd>
         <dt><kbd>L</kbd></dt><dd>Repeat</dd>
         <dt><kbd>S</kbd></dt><dd>Slower speed</dd>
         <dt><kbd>V</kbd></dt><dd>Record your voice</dd>
         <dt><kbd>M</kbd></dt><dd>Play your voice</dd>
         <dt><kbd>C</kbd></dt><dd>Compare: original, then you</dd>
         <dt><kbd>A</kbd></dt><dd>Hands-free shadowing</dd>
-        <dt><kbd>H</kbd></dt><dd>Hide the text</dd></dl></section>
+        <dt><kbd>H</kbd></dt><dd>Hide the text</dd>
+        <dt><kbd>K</kbd></dt><dd>Check my words</dd></dl></section>
     </div>
   </div>
 </div>

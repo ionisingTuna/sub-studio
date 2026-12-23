@@ -120,7 +120,7 @@ def words_into_ranges(words, ranges, tolerance=1.0):
     return cues
 
 
-def load_audio(path, ffmpeg):
+def load_audio(path, ffmpeg, part=()):
     """16 kHz mono float32 samples, decoded by ffmpeg (avoids PyAV version clashes).
     Returns None when ffmpeg is not available - faster-whisper then decodes with PyAV."""
     if not ffmpeg:
@@ -128,7 +128,7 @@ def load_audio(path, ffmpeg):
     import subprocess
     import numpy as np
     kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
-    r = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path,
+    r = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"] + list(part) + ["-i", path,
                         "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, **kw)
     if r.returncode != 0 or not r.stdout:
         msg = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()
@@ -169,6 +169,94 @@ def add_cuda_dll_dirs():
                 pass
 
 
+FULL, SHORT = 3000, 1000              # frames of 10 ms
+
+
+def short_window():
+    """Whisper always works through 30 s, also for a sentence of 2 s. Returns a dict whose "n" sets the window instead:
+    10 s takes a quarter of the time. (Below 10 s it starts to repeat itself.)"""
+    import faster_whisper.transcribe as ft
+    window = {"n": FULL}
+    original = getattr(ft, "pad_or_trim", None)
+    if original:                                     # another version without it: only slower
+        ft.pad_or_trim = lambda array, length=FULL, **kw: original(array, min(length, window["n"]), **kw)
+    return window
+
+
+def repeats(text):
+    """True for "a b a b": Whisper went round in circles (or the speaker said it twice)."""
+    w = re.findall(r"\w+", text.lower())
+    return any(len(w) >= 2 * k and w == (w[:k] * (len(w) // k + 1))[:len(w)] for k in range(1, len(w) // 2 + 1))
+
+
+def serve(a, WhisperModel):
+    """Stay with the model loaded. One JSON per line on stdin: {pcm, media, start, end, digits}; answers {text, language}.
+    pcm = base64 of 16 kHz mono int16; empty = listen to `media` from start to end (seconds) instead. The expected sentence is never given to Whisper: it would then "hear" it."""
+    import base64
+    import numpy as np
+
+    def load(device):
+        return WhisperModel(a["model"], device=device, compute_type="int8" if device == "cpu" else "auto",
+                            cpu_threads=max(1, (os.cpu_count() or 2) - 1))
+
+    device = a.get("device") or "cpu"
+    try:
+        model = load(device)
+    except Exception:
+        if device == "cpu":
+            raise
+        device, model = "cpu", load("cpu")
+    languages, numerals, window = {}, None, short_window()
+    emit(ready=True)
+    for line in sys.stdin:
+        try:
+            q = json.loads(line)
+            media = q.get("media") or ""
+            if q.get("pcm"):
+                audio = np.frombuffer(base64.b64decode(q["pcm"]), np.int16).astype(np.float32) / 32768.0
+            else:
+                audio = load_audio(media, a.get("ffmpeg"), ["-ss", str(q["start"]), "-t", str(q["end"] - q["start"])])
+                if audio is None:
+                    raise RuntimeError("ffmpeg is needed to listen to the original.")
+            audio = np.concatenate([np.zeros(4000, np.float32), audio, np.zeros(8000, np.float32)])      # else the last word is often cut
+            if media and media not in languages and a.get("ffmpeg"):       # the language of the original, found once
+                window["n"] = 1500
+                try:
+                    part = load_audio(media, a["ffmpeg"], ["-ss", str(q.get("start") or 0), "-t", "15"])
+                    languages[media] = model.detect_language(part)[0]
+                except Exception:
+                    pass
+            skip = [-1]
+            if not q.get("digits"):                                        # "four", not "4", as in the subtitle
+                if numerals is None:
+                    tok = model.hf_tokenizer
+                    numerals = [i for i in range(tok.token_to_id("<|endoftext|>")) if re.search(r"[0-9%$]", tok.decode([i]))]
+                skip = skip + numerals
+
+            def hear():
+                segments, info = model.transcribe(audio, language=languages.get(media), beam_size=5, temperature=0.0,
+                                                  condition_on_previous_text=False, without_timestamps=True, suppress_tokens=skip,
+                                                  max_new_tokens=200)
+                return " ".join(s.text.strip() for s in segments), info.language
+
+            window["n"] = min(FULL, max(SHORT, len(audio) // 160 + 200))
+            try:
+                text, language = hear()
+                for n in (1500, FULL):                                     # a larger window decides
+                    if repeats(text) and window["n"] < n:
+                        window["n"] = n
+                        text, language = hear()
+            except Exception:
+                if device == "cpu":
+                    raise
+                device, model = "cpu", load("cpu")                         # some CUDA problems show only now
+                text, language = hear()
+            emit(text=text, language=language)
+        except Exception as e:
+            emit(error="%s: %s" % (type(e).__name__, e))
+    return 0
+
+
 def main():
     a = json.loads(sys.argv[1])
     try:
@@ -177,11 +265,20 @@ def main():
         emit(error="faster-whisper is not installed for this Python (%s)." % sys.executable)
         return 2
 
+    if a.get("get"):                                    # only download a model
+        from faster_whisper import download_model
+        emit(done=download_model(a["get"], output_dir=a.get("to") or None))
+        return 0
     device = a.get("device") or "cpu"
     if device in ("cuda", "auto"):
         add_cuda_dll_dirs()
+    if a.get("serve"):
+        return serve(a, WhisperModel)
     compute = "int8" if device == "cpu" else "auto"
-    emit(stage="model", msg="Loading model '%s' on %s (first use downloads it)..." % (a["model"], device))
+    emit(stage="model", msg="Loading model '%s' on %s%s..." % (os.path.basename(a["model"]), device, "" if os.path.isdir(a["model"]) else " (first use downloads it)"))
+    if a.get("to") and not os.path.isdir(a["model"]):     # into the models folder instead of the Hugging Face cache
+        from faster_whisper import download_model
+        a["model"] = download_model(a["model"], output_dir=a["to"])
     t0 = time.time()
     model = WhisperModel(a["model"], device=device, compute_type=compute,
                          cpu_threads=max(1, (os.cpu_count() or 2) - 1))
