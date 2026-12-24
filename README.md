@@ -4,6 +4,8 @@
 Turn any video or audio into subtitles, sentence clips, shadowing practice and Anki flashcards with the original voices.</p>
 <p align="center"><a href="https://github.com/mjbahonar/sub-studio/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="GUIDE.fa.md">راهنمای فارسی</a></p>
 
+[Watch the 8-second promo video](assets/promo.mp4)
+
 ![Sub Studio cuts audio by SRT subtitles: every sentence with its translation, ready to play and export](docs/cut.png)
 
 Sub Studio is a free, open-source language learning app for listening and pronunciation. It works with any language Whisper can transcribe, or any subtitles you already have. It runs on your own computer, opens in your browser and needs no account.
